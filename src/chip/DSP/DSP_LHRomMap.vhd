@@ -15,7 +15,7 @@ entity DSP_LHRomMap is
 	port(
 		MCLK			: in std_logic;
 		RST_N			: in std_logic;
-		ENABLE		: in std_logic := '1';
+		ENABLE		: in std_logic;
 
 		CA   			: in std_logic_vector(23 downto 0);
 		DI				: in std_logic_vector(7 downto 0);

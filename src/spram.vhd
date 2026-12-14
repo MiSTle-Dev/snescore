@@ -18,11 +18,11 @@ entity spram_sz is
 	port (
 		clock	: in  std_logic;
 		address : in  std_logic_vector(ADDR_WIDTH - 1 downto 0);
-		data	: in  std_logic_vector(DATA_WIDTH - 1 downto 0) := (others => '0');
-		enable	: in  std_logic := '1';
-		wren	: in  std_logic := '0';
+		data	: in  std_logic_vector(DATA_WIDTH - 1 downto 0);
+		enable	: in  std_logic;
+		wren	: in  std_logic;
 		q		: out std_logic_vector(DATA_WIDTH - 1 downto 0);
-		cs		: in  std_logic := '1'
+		cs		: in  std_logic
 	);
 end entity spram_sz;
 
@@ -109,11 +109,11 @@ entity spram is
 	port (
 		clock	: in  std_logic;
 		address : in  std_logic_vector(ADDR_WIDTH - 1 downto 0);
-		data	: in  std_logic_vector(DATA_WIDTH - 1 downto 0) := (others => '0');
-		enable	: in  std_logic := '1';
-		wren	: in  std_logic := '0';
+		data	: in  std_logic_vector(DATA_WIDTH - 1 downto 0);
+		enable	: in  std_logic;
+		wren	: in  std_logic;
 		q		: out std_logic_vector(DATA_WIDTH - 1 downto 0);
-		cs		: in  std_logic := '1'
+		cs		: in  std_logic
 	);
 end entity spram;
 
