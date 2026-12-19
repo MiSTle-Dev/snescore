@@ -9,10 +9,16 @@
         <Source name="../rst_sync.v" type="Verilog" type_short="Verilog">
             <Options/>
         </Source>
-        <Source name="../usb_hid_host/rtl/usb_hid_host.v" type="Verilog" type_short="Verilog">
+        <Source name="../usb_hid_host/rtl/usb_hid_host.sv" type="Verilog" type_short="Verilog">
             <Options/>
         </Source>
-        <Source name="../usb_hid_host/rtl/usb_hid_host_dual_rom.v" type="Verilog" type_short="Verilog">
+        <Source name="../usb_hid_host/rtl/ukp.sv" type="Verilog" type_short="Verilog">
+            <Options/>
+        </Source>
+        <Source name="../usb_hid_host/rtl/hid.sv" type="Verilog" type_short="Verilog">
+            <Options/>
+        </Source>
+        <Source name="../usb_hid_host/rtl/usb_hid_host_rom.v" type="Verilog" type_short="Verilog">
             <Options/>
         </Source>
         <Source name="config.vhd" type="VHDL" type_short="VHDL">

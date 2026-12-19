@@ -1068,56 +1068,46 @@ controller_ds2 joy2_ds2 (
 
 `ifdef CONTROLLER_USB_HID
 wire [1:0] usb_oe, usb_dp_o, usb_dm_o;
-wire [9:0] usb_rom_addr [0:1];
-wire [3:0] usb_rom_data [0:1];
+wire [1:0] game_l, game_r, game_u, game_d;
+wire [1:0] game_a, game_b, game_x, game_y, game_sel, game_sta;
+wire [7:0] game_extra;
 wire [11:0] usb_game_buttons [0:1];
 
-genvar usb_port;
-generate for (usb_port = 0; usb_port < 2; usb_port = usb_port + 1) begin : usb_hid_ports
-    wire [1:0] typ;
-    wire game_l, game_r, game_u, game_d;
-    wire game_a, game_b, game_x, game_y, game_sel, game_sta;
-    wire [3:0] game_extra;
+assign usb_pull_dp = 2'b00;
+assign usb_pull_dn = 2'b00;
 
-    assign usb_dp[usb_port] = usb_oe[usb_port] ? usb_dp_o[usb_port] : 1'bz;
-    assign usb_dn[usb_port] = usb_oe[usb_port] ? usb_dm_o[usb_port] : 1'bz;
-
-    assign usb_pull_dp = 2'b00;
-    assign usb_pull_dn = 2'b00;
-
-    usb_hid_host #(
-        .FULL_SPEED(1), .KEYBOARD_SUPPORT(0), .MOUSE_SUPPORT(0), .GAME_SUPPORT(1), .XINPUT_SWAP_AB_XY(1)
-    ) usb_host (
-        .clk(uclk), .reset(~uclk_resetn), .cs(1'b1),
-        .usb_dp_i(usb_dp[usb_port]), .usb_dm_i(usb_dn[usb_port]),
-        .usb_dp_o(usb_dp_o[usb_port]), .usb_dm_o(usb_dm_o[usb_port]),
-        .usb_oe(usb_oe[usb_port]), .typ(typ),
-        .game_l(game_l), .game_r(game_r), .game_u(game_u), .game_d(game_d),
-        .game_a(game_a), .game_b(game_b), .game_x(game_x), .game_y(game_y),
-        .game_sel(game_sel), .game_sta(game_sta), .game_extra(game_extra),
-        .rom_addr(usb_rom_addr[usb_port]), .rom_dout(usb_rom_data[usb_port])
-    );
-
-    // SNES order: R L X A Right Left Down Up Start Select Y B.
-    // Either shoulder or trigger activates the corresponding SNES shoulder.
-    assign usb_game_buttons[usb_port] = typ == 2'd3 ?
-        {game_extra[1] | game_extra[0], game_extra[3] | game_extra[2],
-         game_x, game_a, game_r, game_l, game_d, game_u,
-         game_sta, game_sel, game_y, game_b} : 12'b0;
-
-end endgenerate
-
-usb_hid_host_dual_rom #(
+usb_hid_host #(
+    .PORTS(2), .FULL_SPEED(1), .KEYBOARD_SUPPORT(0), .MOUSE_SUPPORT(0), .GAME_SUPPORT(1), .SWAP_AB_XY(1),
 `ifdef LATTICE
     .MEMORY_FILE("../usb_hid_host/rom/usb_hid_host_rom.mem")
 `else
     .MEMORY_FILE("src/usb_hid_host/rom/usb_hid_host_rom.mem")
 `endif
-) usb_rom (
-    .clk(uclk),
-    .addra(usb_rom_addr[0]), .douta(usb_rom_data[0]), .ena(1'b1),
-    .addrb(usb_rom_addr[1]), .doutb(usb_rom_data[1]), .enb(1'b1)
+) usb_host (
+    .clk(uclk), .reset(~uclk_resetn),
+    .usb_dp_i(usb_dp), .usb_dm_i(usb_dn),
+    .usb_dp_o(usb_dp_o), .usb_dm_o(usb_dm_o), .usb_oe(usb_oe),
+    .game_l(game_l), .game_r(game_r), .game_u(game_u), .game_d(game_d),
+    .game_a(game_a), .game_b(game_b), .game_x(game_x), .game_y(game_y),
+    .game_sel(game_sel), .game_sta(game_sta), .game_extra(game_extra),
+    .rom_b_clk(1'b0), .rom_b_en(1'b0), .rom_b_we(1'b0), .rom_b_addr(11'b0), .rom_b_din(8'b0)
 );
+
+genvar usb_port;
+generate for (usb_port = 0; usb_port < 2; usb_port = usb_port + 1) begin : usb_hid_ports
+    wire [3:0] extra = game_extra[4*usb_port +: 4];
+
+    assign usb_dp[usb_port] = usb_oe[usb_port] ? usb_dp_o[usb_port] : 1'bz;
+    assign usb_dn[usb_port] = usb_oe[usb_port] ? usb_dm_o[usb_port] : 1'bz;
+
+    // SNES order: R L X A Right Left Down Up Start Select Y B.
+    // Either shoulder or trigger activates the corresponding SNES shoulder.
+    assign usb_game_buttons[usb_port] = {
+        |extra[1:0], |extra[3:2], game_x[usb_port], game_a[usb_port],
+        game_r[usb_port], game_l[usb_port], game_d[usb_port], game_u[usb_port],
+        game_sta[usb_port], game_sel[usb_port], game_y[usb_port], game_b[usb_port]
+    };
+end endgenerate
 
 `ifdef LATTICE
 // Swap controllers for IcePi (better physical access to 2nd USB port)
@@ -1188,6 +1178,56 @@ assign osd_reset = 1'b0;
 `endif //  `ifdef MISTLE
 
 // -------------------------------------------------------------------------------
+mcu_spi mcu (
+  .clk(mclk),
+  .reset(reset),
+
+  // SPI interface to FPGA Companion
+  .spi_io_ss (mcu_ss),
+  .spi_io_clk(mcu_clk),
+  .spi_io_din(mcu_din),
+  .spi_io_dout(mcu_dout),
+
+  // byte wide data in/out to the submodules
+  .mcu_sys_strobe(),
+  .mcu_hid_strobe(mcu_hid_strobe),
+  .mcu_osd_strobe(),
+  .mcu_sdc_strobe(),
+  .mcu_start(mcu_start),
+  .mcu_dout(mcu_data_out),
+  .mcu_sys_din(8'b0),
+  .mcu_hid_din(hid_data_out),
+  .mcu_osd_din(8'b0),
+  .mcu_sdc_din(8'b0)
+);
+
+assign mcu_intn = 1'b1;
+
+mistle_hid hid (
+  .clk(mclk),
+  .reset(reset),
+
+  .data_in_strobe(mcu_hid_strobe),
+  .data_in_start(mcu_start),
+  .data_in(mcu_data_out),
+  .data_out(hid_data_out),
+
+  .db9_port(6'b000000),
+  .irq(),
+  .iack(1'b1),
+
+  .mouse_buttons(),
+
+  .kbd_mouse_level(),
+  .kbd_mouse_type(),
+  .kbd_mouse_data(),
+  .kbd_reset(),
+
+  .joystick0(joy1_btns),
+  .joystick1(joy2_btns)
+);
+
+`endif
 
 // output button presses to SNES
 controller_adapter joy1_adapter (

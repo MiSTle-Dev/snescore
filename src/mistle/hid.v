@@ -4,7 +4,7 @@
     hid (keyboard, mouse etc) interface to the IO MCU
 */
 
-module hid (
+module mistle_hid (
     input clk,
     input reset,
 
