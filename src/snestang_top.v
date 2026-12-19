@@ -481,6 +481,7 @@ wire [11:0] joy1_snes_mapped = joy_snes_mapped[0], joy2_snes_mapped = joy_snes_m
 wire pause_snes_for_frame_sync;
 
 wire [7:0] loader_do;
+reg [7:0] loader_do_r;
 wire loader_do_valid, loader_do_ready;
 wire loader_byte_accepted /* synthesis syn_keep=1 */;
 wire loading, header_finished;
@@ -846,7 +847,6 @@ wire [22:0] rv_addr;
 wire [31:0] rv_wdata;
 wire [3:0]  rv_wstrb;
 reg  [15:0] rv_dout0;
-wire [31:0] rv_rdata = {rv_dout, rv_dout0};
 reg         rv_valid_r;
 reg         rv_word;           // which word
 reg         rv_req;            // SDRAM request toggle
@@ -914,6 +914,7 @@ wire        rv_req_ack = rv_sdram_req_ack;
 wire        rv_req_active = rv_req;
 wire [15:0] rv_dout = rv_sdram_dout;
 `endif
+wire [31:0] rv_rdata = {rv_dout, rv_dout0};
 
 reg vram1_req;
 reg vram2_req;
@@ -1004,7 +1005,6 @@ sdram_snes sdram(
 assign loader_do_ready = (rom_req == rom_req_ack);
 assign loader_byte_accepted = loader_do_valid && loader_do_ready;
 
-reg [7:0] loader_do_r;
 reg       loading_r;
 
 // Decode the 64-byte cartridge header into mapper, ROM/RAM sizes, and address masks.
