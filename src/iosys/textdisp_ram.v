@@ -21,12 +21,14 @@ module textdisp_ram #(
     reg [DATA_WIDTH-1:0] mem [0:DEPTH-1];
     integer i;
 
+    // Both 72x14 logos occupy 126 bytes starting at address 896.
     initial begin
 `ifdef LATTICE
-        $readmemh("../iosys/logo/logo_pi.hex", mem, 896);
+        // In iosys/logo: python3 logo_bin_to_hex.py snespi.txt logo_pi.hex
+        $readmemh("../iosys/logo/logo_pi.hex", mem, 896, 1021);
         $readmemh("../iosys/font/font.hex", mem, 1024);
 `else
-        $readmemh("logo/logo_tang.hex", mem, 896);
+        $readmemh("logo/logo_tang.hex", mem, 896, 1021);
         $readmemh("font/font.hex", mem, 1024);
 `endif
     end

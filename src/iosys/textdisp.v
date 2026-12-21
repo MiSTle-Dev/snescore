@@ -17,13 +17,16 @@ module textdisp(
 	input      [31:0] reg_char_di
 );
 
-// BGR
-localparam [14:0] COLOR_BACK    = 15'b00000_00000_00000;
-localparam [14:0] COLOR_TEXT    = 15'b10000_11111_11111;    // yellow
-//localparam [14:0] COLOR_TEXT    = 15'b11000_11000_11000;    // white
-localparam [14:0] COLOR_CURSOR  = 15'b10000_11000_11111;    // orange
-// parameter [14:0] COLOR_LOGO    = 15'b00000_10101_00000;    // green
+// BGR555
 parameter [14:0] COLOR_LOGO    = 15'b00000_10011_11111;
+localparam [14:0] COLOR_BACK    = 15'b00000_00000_00000;
+`ifdef LATTICE
+localparam [14:0] COLOR_TEXT    = 15'b11110_11101_11100;    // cool off-white (#E0E8F0)
+localparam [14:0] COLOR_CURSOR  = COLOR_LOGO;
+`else
+localparam [14:0] COLOR_TEXT    = 15'b10000_11111_11111;    // yellow
+localparam [14:0] COLOR_CURSOR  = 15'b10000_11000_11111;    // orange
+`endif
 
 // 72x14 pixels 1bpp logo
 localparam LOGO_X = 128-36;
@@ -46,10 +49,9 @@ wire [4:0] text_y = reg_char_di[12:8];
 wire [6:0] text_char = reg_char_di[6:0];
 
 // Char buffer, font and logo rom backed by Dual-port BRAM (total 2KB)
-// this is initialized with font.mi (font.vh + logo.vh)
 // $000-$37F: Character buffer RAM (32*28)
-// $380-$3FF: Logo ROM (14*9 bytes)
-// $400-$800: Font ROM
+// $380-$3FD: Logo ROM (14*9 bytes)
+// $400-$7FF: Font ROM
 textdisp_ram text_disp_ram_0 (
     .clka(clk),
     .addra({1'b0, text_y, text_x}),

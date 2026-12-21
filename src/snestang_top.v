@@ -1289,7 +1289,12 @@ iosys_serv
 `else
 iosys_picorv32
 `endif
-    #(.CORE_ID(CORE_ID), .FREQ(SNES_FREQ)) iosys (
+    #(
+`ifdef LATTICE
+        .COLOR_LOGO(15'b11111_10100_10111),  // SNESPi lavender (#B8A0F8), BGR555
+`endif
+        .CORE_ID(CORE_ID), .FREQ(SNES_FREQ)
+    ) iosys (
     .clk(mclk), .hclk(hclk), .resetn(iosys_resetn),
 
     .overlay(overlay), .overlay_x(overlay_x), .overlay_y(overlay_y),
