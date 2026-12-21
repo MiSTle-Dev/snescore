@@ -179,7 +179,11 @@ module snestang_top #(
 `endif
 
     // LED
-    output [1:0] led
+`ifdef LATTICE
+    output wire [4:0] led,
+`else
+    output wire [1:0] led
+`endif
 );
 
 `ifdef VERILATOR
@@ -1068,6 +1072,9 @@ controller_ds2 joy2_ds2 (
 
 `ifdef CONTROLLER_USB_HID
 wire [1:0] usb_oe, usb_dp_o, usb_dm_o;
+wire [1:0] usb_connected, usb_report_type;
+wire usb_full_report, usb_report_port;
+reg [1:0] pad_seen = 2'b00;
 wire [1:0] game_l, game_r, game_u, game_d;
 wire [1:0] game_a, game_b, game_x, game_y, game_sel, game_sta;
 wire [7:0] game_extra;
@@ -1087,6 +1094,8 @@ usb_hid_host #(
     .clk(uclk), .reset(~uclk_resetn),
     .usb_dp_i(usb_dp), .usb_dm_i(usb_dn),
     .usb_dp_o(usb_dp_o), .usb_dm_o(usb_dm_o), .usb_oe(usb_oe),
+    .port_connected(usb_connected), .typ(usb_report_type),
+    .full_report(usb_full_report), .report_port(usb_report_port),
     .game_l(game_l), .game_r(game_r), .game_u(game_u), .game_d(game_d),
     .game_a(game_a), .game_b(game_b), .game_x(game_x), .game_y(game_y),
     .game_sel(game_sel), .game_sta(game_sta), .game_extra(game_extra),
@@ -1099,6 +1108,14 @@ generate for (usb_port = 0; usb_port < 2; usb_port = usb_port + 1) begin : usb_h
 
     assign usb_dp[usb_port] = usb_oe[usb_port] ? usb_dp_o[usb_port] : 1'bz;
     assign usb_dn[usb_port] = usb_oe[usb_port] ? usb_dm_o[usb_port] : 1'bz;
+
+    // A connected device counts only after its first complete gamepad report.
+    always @(posedge uclk) begin
+        if (!uclk_resetn || !usb_connected[usb_port])
+            pad_seen[usb_port] <= 1'b0;
+        else if (usb_full_report && usb_report_port == usb_port && usb_report_type == 2'b11)
+            pad_seen[usb_port] <= 1'b1;
+    end
 
     // SNES order: R L X A Right Left Down Up Start Select Y B.
     // Either shoulder or trigger activates the corresponding SNES shoulder.
@@ -1245,6 +1262,7 @@ assign snes_joy2_di[1] = 0;  // P4
 wire [14:0] rgb5 = {B_OUT[7:3], G_OUT[7:3], R_OUT[7:3]};
 
 `ifdef LATTICE
+wire       audio_ce;
 wire       tmds_clk_n;
 wire [2:0] tmds_d_n;
 `endif
@@ -1257,6 +1275,9 @@ snes2hdmi #(.SNES_FREQ(SNES_FREQ), .PIXEL_FREQ(PIXEL_FREQ)) s2h (
     .overlay(overlay), .overlay_x(overlay_x), .overlay_y(overlay_y),
     .overlay_color(overlay_color),
     .audio_l(audio_l), .audio_r(audio_r), .audio_ready(audio_ready),
+`ifdef LATTICE
+    .aclk_tick(audio_ce),
+`endif
     .clk_pixel(hclk),.clk_5x_pixel(hclk5),
     .tmds_clk_n(tmds_clk_n), .tmds_clk_p(tmds_clk_p),
     .tmds_d_n(tmds_d_n), .tmds_d_p(tmds_d_p)
@@ -1478,7 +1499,21 @@ always @(posedge mclk) begin    // halt SNES during snes dram refresh on line 2
 end
 `endif
 
-`ifdef LED_N
+`ifdef LATTICE
+`ifndef CONTROLLER_USB_HID
+wire [1:0] pad_seen = 2'b00;
+`endif
+
+// IcePi: LED 4 is P1 (USB 1), LED 3 is P2 (USB 0).
+// Both edges of the 48 kHz HDMI audio clock give 24 kHz PWM at 25% duty.
+reg [1:0] led_pwm = 0;
+always @(posedge hclk)
+    if (audio_ce)
+        led_pwm <= led_pwm + 1'b1;
+
+wire running = snes_resetn && loaded && !loading;
+assign led = {pad_seen, running, loading, sdram_ready} & {5{led_pwm == 2'b00}};
+`elsif LED_N
 assign led[0] = ~resetn;
 assign led[1] = ~loaded;
 `else

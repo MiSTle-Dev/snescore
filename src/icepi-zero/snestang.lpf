@@ -247,6 +247,14 @@ IOBUF  PORT "flash_spi_clk_ts" IO_TYPE=LVCMOS33 PULLMODE=DOWN;
 BLOCK RESETPATHS;
 BLOCK ASYNCPATHS;
 
+# Status LEDs and asynchronous board buttons (s0_n, s1_n).
+BLOCK PATH TO PORT "led[*]" ;
+BLOCK PATH FROM PORT "s?_n" ;
+
+# Only the LED dimmer and gamepad indicators are exempt. Keep audio and USB capture timed.
+BLOCK PATH TO CELL "led_pwm[*]" ;
+BLOCK PATH TO CELL "usb_hid_ports*pad_seen[*]" ;
+
 # Period Constraints
 FREQUENCY NET "fclk" 85.7143 MHz ;
 FREQUENCY NET "mclk" 21.4286 MHz ;

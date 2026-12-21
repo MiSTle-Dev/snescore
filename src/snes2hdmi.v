@@ -27,6 +27,7 @@ module snes2hdmi #(
     input [15:0] audio_l,
     input [15:0] audio_r,
     input audio_ready,
+    output reg aclk_tick,  // one clk_pixel cycle per edge of clk_audio
 
     // frame-sync pause happens during snes_refresh
     input snes_refresh,
@@ -178,7 +179,6 @@ module snes2hdmi #(
 
     reg [AUDIO_ACC_WIDTH-1:0] aclk_acc;
     reg                       clk_audio /* synthesis syn_keep=1 */;
-    reg                       aclk_tick;
 
     always @(posedge clk_pixel) begin
         aclk_acc  <= aclk_acc + AUDIO_INC;

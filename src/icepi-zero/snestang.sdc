@@ -30,6 +30,14 @@ set_multicycle_path 2 -hold -start -from [get_clocks {fclk}] -to [get_clocks {mc
 #set_multicycle_path 6 -setup -end -from [get_nets {main/SNES/PPU/BG*}] -to [get_clocks {fclk}]
 #set_multicycle_path 5 -hold -end -from [get_nets {main/SNES/PPU/BG*}] -to [get_clocks {fclk}]
 
+# Status LEDs and asynchronous board buttons (s0_n, s1_n).
+set_false_path -to [get_ports {led[*]}]
+set_false_path -from [get_ports {s?_n}]
+
+# Only the LED dimmer and gamepad indicators are exempt. Keep audio and USB capture timed.
+set_false_path -to [get_cells {led_pwm[*]}]
+set_false_path -to [get_cells {usb_hid_ports*pad_seen[*]}]
+
 # false paths
 set_false_path -from [get_clocks {uclk}] -to [get_clocks {mclk}]
 #set_false_path -from [get_cells {main/SNES/smp/CPUO*}] -to [get_cells {sdram/dq_out*}]
