@@ -71,6 +71,7 @@ reg [2:0] logo_xoff;
 reg logo_active;
 reg [14:0] color_buf;
 reg [7:0] x_r;
+reg [7:0] y_r;
 
 // Rendering state machine
 reg [2:0] state;
@@ -102,6 +103,7 @@ always @(posedge hclk) begin    // actual state machine
     if (!resetn) begin
         state <= MAIN;
         x_r <= 0;
+        y_r <= 0;
         color_buf <= COLOR_BACK;
         logo_active <= 0;
         logo_addr <= 0;
@@ -109,12 +111,14 @@ always @(posedge hclk) begin    // actual state machine
         is_cursor <= 0;
     end else begin
         x_r <= x;
+        y_r <= y;
 
         case (state)
         MAIN, OUTPUT: begin
             state <= MAIN;
             if (state == OUTPUT) color_buf <= color;
-            if (x[0] != x_r[0]) begin   // moved to new pixel
+            // X can stay at zero when Y wraps to the first visible line.
+            if (x[0] != x_r[0] || y != y_r) begin
                 if (x >= LOGO_X && x < LOGO_X+72 && y >= LOGO_Y && y < LOGO_Y+14) begin
                     state <= FETCH_LOGO;
                     logo_active <= 1;
