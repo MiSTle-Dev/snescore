@@ -1,4 +1,4 @@
-// NES video and sound to HDMI converter
+// SNES video and sound to HDMI converter
 // nand2mario, 2022.9
 // This is a special version for tang nano 20k as it uses less BRAM (4 vs the normal 8)
 
@@ -48,29 +48,16 @@ module snes2hdmi #(
 	output [2:0] tmds_d_p
 );
 
-    localparam FRAMEWIDTH = 1280;       // 720P
-    localparam FRAMEHEIGHT = 720;
-    localparam TOTALWIDTH = 1650;
-    localparam TOTALHEIGHT = 750;
-    localparam SCALE = 5;
-    localparam VIDEOID = 4;
+    localparam VIDEOID = 4;  // 1280x720
     localparam VIDEO_REFRESH = 60.0;
-
-    localparam IDIV_SEL_X5 = 3;
-    localparam FBDIV_SEL_X5 = 54;
-    localparam ODIV_SEL_X5 = 2;
-    localparam DUTYDA_SEL_X5 = "1000";
-    localparam DYN_SDIV_SEL_X5 = 2;
-
-    localparam CLKFRQ = 74250;
-
     localparam AUDIO_BIT_WIDTH = 16;
 
-    // video stuff
+    // Center 256x224 at exactly 3x in both directions.
+    localparam LEFT = 256, RIGHT = LEFT + 3*256;
+    localparam TOP = 24, BOTTOM = TOP + 3*224;
     wire [9:0] cy, frameHeight;
     wire [10:0] cx, frameWidth;
-    reg active, r_active;
-    wire [7:0] x, y;                    // SNES pixel position
+    wire active = cx >= LEFT && cx < RIGHT && cy >= TOP && cy < BOTTOM;
 
     //
     // BRAM line buffer for 16 lines. Each pixel is 5:5:5 RGB
@@ -84,38 +71,37 @@ module snes2hdmi #(
     reg mem_portA_we;
     wire [11:0] mem_portB_addr;
     reg [14:0] mem_portB_rdata;
-    reg mem_writeto = 1'b0;     // current line we are writing to. we read from the other line
 
-    // We need to do a bit of synchronization as the SNES and HDMI run on separate clocks and they
-    // do not align perfectly.
-    // - Let SNES execute a bit faster (0.5%) than the HDMI stack. This way we always have enough pixels.
-    // - For each frame, we let the SNES run until the first line is rendered, and written to line buffer.
-    //   Then we pause the SNES and wait (through pause_snes_for_frame_sync) for HDMI to catch up.
-    // - Once HDMI started the frame, start SNES again.
-    reg sync_done = 1'b0;
-    reg hdmi_first_line;
-    reg pause_sync;     // pause for even number of cycles for PPU sdram access to stay in sync
-    always @(posedge clk) begin
-        if (pause_snes_for_frame_sync) pause_sync <= ~pause_sync;
-        if (~sync_done) begin
-            if (~pause_snes_for_frame_sync) begin
-                if (ys[7:0] == 8'd2 && snes_refresh) begin      // halt SNES during snes dram refresh on line 2
-                    pause_snes_for_frame_sync <= 1'b1;
-                    pause_sync <= 0;
-                end
-            end else if (hdmi_first_line && pause_sync) begin                 // HDMI frame start, now resume SNES
-                pause_snes_for_frame_sync <= 1'b0;
-                sync_done <= 1'b1;
-            end
-        end else
-            pause_snes_for_frame_sync <= 1'b0;
-        if (ys[7:0] == 8'd200) sync_done <= 1'b0;               // reset sync_done for next frame
-    end
+    // Pause on line 2 during DRAM refresh until HDMI starts reading line 0.
+    // Keep the pause an even number of SNES clocks for PPU SDRAM alignment.
+    reg sync_done, pause_sync;
+    reg hdmi_first_line, hdmi_first_line_r, hdmi_first_line_rr;
     always @(posedge clk_pixel) begin
-        if (cy == 10'd24 && cx >= 11'd256 && cx < 11'd356)      // first 100 pixels of first line
-            hdmi_first_line <= 1;
-        else
-            hdmi_first_line <= 0;
+        hdmi_first_line <= pixel_resetn && cy == TOP && cx >= LEFT && cx < LEFT + 100;
+    end
+
+    always @(posedge clk) begin
+        if (!resetn) begin
+            hdmi_first_line_r <= 0;
+            hdmi_first_line_rr <= 0;
+            pause_snes_for_frame_sync <= 0;
+            pause_sync <= 0;
+            sync_done <= 0;
+        end else begin
+            hdmi_first_line_r <= hdmi_first_line;
+            hdmi_first_line_rr <= hdmi_first_line_r;
+            if (pause_snes_for_frame_sync) begin
+                pause_sync <= ~pause_sync;
+                if (hdmi_first_line_rr && pause_sync) begin
+                    pause_snes_for_frame_sync <= 0;
+                    sync_done <= 1;
+                end
+            end else if (!sync_done && ys[7:0] == 8'd2 && snes_refresh) begin
+                pause_snes_for_frame_sync <= 1;
+                pause_sync <= 0;
+            end else if (ys[7:0] == 8'd200)
+                sync_done <= 0;
+        end
     end
 
     // BRAM port A read/write
@@ -130,38 +116,16 @@ module snes2hdmi #(
         mem_portB_rdata <= mem[mem_portB_addr];
     end
 
-    integer j;
-    initial begin
-        // On power-up, fill line buffer with a gradient
-        for (j = 0; j < 512; j=j+1) begin
-            mem[j][14:10] = j;
-            mem[j][9:5] = j;
-            mem[j][4:0] = j;
-        end
-    end
-
-    //
-    // Data input
-    //
-    reg r_dotclk, r_vblank, r_hblank;
+    // Capture one pixel on each rising dot clock during active video.
+    reg r_dotclk;
     always @(posedge clk) begin
         r_dotclk <= dotclk;
-        r_vblank <= vblank;
-        mem_portA_we <= 1'b0;
-        if (dotclk && ~r_dotclk && ~hblank && ~vblank && ys[7:0] < 224) begin       // on posedge of dotclk, read a pixel
+        mem_portA_we <= resetn && dotclk && !r_dotclk && !hblank && !vblank && ys[7:0] < 224;
+        if (dotclk && !r_dotclk) begin
             mem_portA_addr <= {ys[BUF_WIDTH-1:0], xs[8:1]};
             mem_portA_wdata <= rgb5;
-            mem_portA_we <= 1'b1;
         end
     end
-
-    always @(posedge clk) begin
-        r_hblank <= hblank;
-        if (hblank & ~r_hblank) begin       // flip active line on hblank
-            mem_writeto <= ~mem_writeto;
-        end
-    end
-
 
     reg [31:0] audio_sample;
     reg [15:0] audio_sample_word [1:0];
@@ -203,58 +167,44 @@ module snes2hdmi #(
             audio_sample <= {audio_r, audio_l};
     end
 
-    //
-    // Video
-    //
-    assign active = cx >= 11'd256 && cx < 11'd1024 && cy >= 10'd24 && cy < 10'd696;
-    wire [10:0] x0 = cx - 11'd256;
-    wire [9:0] y0 = cy - 10'd24;
-
-    // synthesizer takes care of integer const division with a few ALUs and no DSP usage
-    assign x = (cx - 256) / 3;
-    assign y = (cy - 24) / 3;
-    // another way that works but uses more resources
-    // 0.3333 = 0.0101010101 binary
-//    assign x = (x0 + (x0 >> 2) + (x0 >> 4) + (x0 >> 6) + (x0 >> 8)) >> 2;
-    // assign y = (y0 + (y0 >> 2) + (y0 >> 4) + (y0 >> 6) + (y0 >> 8)) >> 2;
-    assign mem_portB_addr = {y[BUF_WIDTH-1:0], x};
-    reg [23:0] rgb;
-
-    reg [1:0] overlay_cnt;
-
+    // textdisp takes two clocks to fetch a pixel. Advance its X one
+    // clock before the BRAM address, then hold X at zero through blanking.
+    // A late fetch from the right margin would leak into the next line.
+    reg [1:0] x_repeat, y_repeat;
+    reg [7:0] x;
+    reg r_active;
     always @(posedge clk_pixel) begin
-        if (cx == 0) begin
+        r_active <= pixel_resetn && active;
+        x <= overlay_x;
+        if (!pixel_resetn || !active) begin
             overlay_x <= 0;
-            overlay_cnt <= 0;
+            x_repeat <= 0;
+        end else begin
+            x_repeat <= x_repeat == 2'd2 ? 2'd0 : x_repeat + 1'b1;
+            if (x_repeat == 1)
+                overlay_x <= overlay_x + 1'b1;
         end
-        if (cx >= 256) begin
-            overlay_cnt <= overlay_cnt == 2 ? 0 : overlay_cnt + 1;
-            if (overlay_cnt == 1)
-                overlay_x <= overlay_x + 1;
-        end
-        overlay_y <= y;
-    end
 
-    // calc rgb value to hdmi
-    always @(posedge clk_pixel) r_active <= active;
-
-    always @* begin
-        if (r_active)
-//             if (y < 1)             // XXX: for debug purposes, show a gradient on the top
-//                 rgb <= {x, x, x};
-//             else
-            if (~overlay)
-                rgb <= {mem_portB_rdata[4:0], 3'b0, mem_portB_rdata[9:5], 3'b0, mem_portB_rdata[14:10], 3'b0};
-            else begin
-//                if (overlay_color == 0)
-//                    rgb <= {2'b0, mem_portB_rdata[4:0], 3'b0, mem_portB_rdata[9:5], 3'b0, mem_portB_rdata[14:10], 1'b0};
-//                else
-                    rgb <= {overlay_color[4:0], 3'b0, overlay_color[9:5], 3'b0, overlay_color[14:10], 3'b0};
+        // Hold the last row over vertical blanking so the first row is
+        // fetched before the left edge, even when X stays at zero.
+        if (!pixel_resetn) begin
+            overlay_y <= 223;
+            y_repeat <= 0;
+        end else if (cx == 0) begin
+            if (cy == TOP) begin
+                overlay_y <= 0;
+                y_repeat <= 0;
+            end else if (cy > TOP && cy < BOTTOM) begin
+                y_repeat <= y_repeat == 2'd2 ? 2'd0 : y_repeat + 1'b1;
+                if (y_repeat == 2)
+                    overlay_y <= overlay_y + 1'b1;
             end
-        else
-            rgb <= 24'h303030;      // show a grey background
+        end
     end
 
+    assign mem_portB_addr = {overlay_y[BUF_WIDTH-1:0], x};
+    wire [14:0] bgr = overlay ? overlay_color : mem_portB_rdata;
+    wire [23:0] rgb = r_active ? {bgr[4:0], 3'b0, bgr[9:5], 3'b0, bgr[14:10], 3'b0} : 24'h000000;
 
     // HDMI output.
     logic[2:0] tmds;
@@ -275,7 +225,7 @@ module snes2hdmi #(
           .reset( ~pixel_resetn ),
           .audio_sample_word(audio_sample_word),
           .tmds(tmds),
-          .tmds_clock(tmdsClk),
+          .tmds_clock(),
           .cx(cx),
           .cy(cy),
           .frame_width( frameWidth ),

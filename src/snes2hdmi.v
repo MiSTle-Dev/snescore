@@ -68,7 +68,7 @@ module snes2hdmi #(
     // video stuff
     wire [9:0] cy, frameHeight;
     wire [10:0] cx, frameWidth;
-    reg active, r_active;
+    reg active;
     wire [7:0] x, y;                    // SNES pixel position
 
     //
@@ -208,11 +208,12 @@ module snes2hdmi #(
     //
     reg [23:0] rgb;             // actual RGB output
     reg [7:0] xx;               // scaled-down pixel position
+    reg [7:0] video_x;
     reg [7:0] yy;
     reg [10:0] xcnt;
     reg [10:0] ycnt;            // fractional scaling counters
     reg [9:0] cy_r;
-    assign mem_portB_addr = {yy[BUF_WIDTH-1:0], xx};
+    assign mem_portB_addr = {yy[BUF_WIDTH-1:0], video_x};
     assign overlay_x = xx;
     assign overlay_y = yy;
     localparam XSTART = (1280 - 960) / 2;   // 960:720 = 4:3
@@ -222,22 +223,16 @@ module snes2hdmi #(
     // Assume the video occupies fully on the Y direction, we are upscaling the video by `720/height`.
     // xcnt and ycnt are fractional scaling counters.
     always @(posedge clk_pixel) begin
-        reg active_t;
         reg [10:0] xcnt_next;
         reg [10:0] ycnt_next;
         xcnt_next = xcnt + 256;
         ycnt_next = ycnt + 224;
 
-        active_t = 0;
-        if (cx == XSTART - 1) begin
-            active_t = 1;
-            active <= 1;
-        end else if (cx == XSTOP - 1) begin
-            active_t = 0;
-            active <= 0;
-        end
-
-        if (active_t | active) begin        // increment xx
+        // Text needs two pixel clocks to fetch a glyph, video RAM needs one.
+        // Start the text counter one clock earlier and delay only the RAM address.
+        active <= cx >= XSTART - 1 && cx < XSTOP - 1;
+        video_x <= xx;
+        if (cx >= XSTART - 2 && cx < XSTOP - 2) begin
             xcnt <= xcnt_next;
             if (xcnt_next >= 960) begin
                 xcnt <= xcnt_next - 960;
