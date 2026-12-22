@@ -40,7 +40,7 @@ module scaler_tb;
   localparam [23:0] TEXT = 24'hf8f880;
 `endif
 `ifdef NANO
-  localparam LEFT = 256, WIDTH = 768, TOP = 24, HEIGHT = 672;
+  localparam LEFT = 192, WIDTH = 896, TOP = 24, HEIGHT = 672;
 `else
   localparam LEFT = 160, WIDTH = 960, TOP = 0, HEIGHT = 720;
 `endif

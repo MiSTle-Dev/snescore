@@ -52,8 +52,8 @@ module snes2hdmi #(
     localparam VIDEO_REFRESH = 60.0;
     localparam AUDIO_BIT_WIDTH = 16;
 
-    // Center 256x224 at exactly 3x in both directions.
-    localparam LEFT = 256, RIGHT = LEFT + 3*256;
+    // Center 256x224 at 3.5x horizontally and 3x vertically (896x672).
+    localparam LEFT = 192, RIGHT = LEFT + 896;
     localparam TOP = 24, BOTTOM = TOP + 3*224;
     wire [9:0] cy, frameHeight;
     wire [10:0] cx, frameWidth;
@@ -170,7 +170,8 @@ module snes2hdmi #(
     // textdisp takes two clocks to fetch a pixel. Advance its X one
     // clock before the BRAM address, then hold X at zero through blanking.
     // A late fetch from the right margin would leak into the next line.
-    reg [1:0] x_repeat, y_repeat;
+    reg [2:0] x_phase;
+    reg [1:0] y_repeat;
     reg [7:0] x;
     reg r_active;
     always @(posedge clk_pixel) begin
@@ -178,10 +179,11 @@ module snes2hdmi #(
         x <= overlay_x;
         if (!pixel_resetn || !active) begin
             overlay_x <= 0;
-            x_repeat <= 0;
+            x_phase <= 0;
         end else begin
-            x_repeat <= x_repeat == 2'd2 ? 2'd0 : x_repeat + 1'b1;
-            if (x_repeat == 1)
+            // Display each pair as AAAABBB. Start the text fetch one clock early.
+            x_phase <= x_phase == 3'd6 ? 3'd0 : x_phase + 1'b1;
+            if (x_phase == 3'd2 || x_phase == 3'd5)
                 overlay_x <= overlay_x + 1'b1;
         end
 
