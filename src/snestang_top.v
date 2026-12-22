@@ -110,6 +110,9 @@ module snestang_top #(
 `endif
 
 `else
+`ifdef NANO
+    input wire s1,
+`endif
     output sd_clk,
     inout sd_cmd,      // MOSI
     input sd_dat0,     // MISO
@@ -479,7 +482,15 @@ generate for (joy_idx = 0; joy_idx < 2; joy_idx = joy_idx + 1) begin : joy_chord
     assign joy_snes_mapped[joy_idx] = map_joy_chords(snes_raw, snes_chord_q[1], snes_chord_q[0], snes_chord_active_q);
 end endgenerate
 
-wire [11:0] joy1_mapped = joy_mapped[0], joy2_mapped = joy_mapped[1];
+`ifndef MISTLE
+`ifdef NANO
+// SERV checks for an exact Select + Right match. Leave the game input alone.
+wire [11:0] joy1_mapped = s1 ? 12'h084 : joy_mapped[0];
+`else
+wire [11:0] joy1_mapped = joy_mapped[0];
+`endif
+wire [11:0] joy2_mapped = joy_mapped[1];
+`endif
 wire [11:0] joy1_snes_mapped = joy_snes_mapped[0], joy2_snes_mapped = joy_snes_mapped[1];
 
 wire pause_snes_for_frame_sync;
@@ -492,6 +503,12 @@ wire loading, header_finished;
 
 `ifdef MISTLE
 wire header_ok;
+// The Companion keeps the cartridge loaded across a console reset.
+wire loader_resetn = resetn;
+`elsif NANO
+wire loader_resetn = iosys_resetn;
+`else
+wire loader_resetn = resetn;
 `endif
 
 reg loaded;
@@ -1026,8 +1043,8 @@ smc_parser smc (
     .header_finished(header_finished)
 );
 
-always @(posedge mclk, negedge resetn) begin
-    if (~resetn) begin
+always @(posedge mclk, negedge loader_resetn) begin
+    if (~loader_resetn) begin
         loader_addr <= 0;
         loading_r <= 0;
         loaded <= 0;
@@ -1516,6 +1533,10 @@ always @(posedge hclk)
 
 wire running = snes_resetn && loaded && !loading;
 assign led = {pad_seen, running, loading, sdram_ready} & {5{led_pwm == 2'b00}};
+`elsif NANO
+// Active-low status LEDs.
+wire running = snes_resetn && loaded && !loading;
+assign led = ~{running, resetn};
 `elsif LED_N
 assign led[0] = ~resetn;
 assign led[1] = ~loaded;

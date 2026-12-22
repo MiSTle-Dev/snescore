@@ -1,9 +1,9 @@
 // Tang Nano 20K: 27 MHz oscillator; PLL ratios match gowin_pll_*.v.
 create_clock -name sys_clk -period 37.037037 -waveform {0 18.518519} [get_ports {sys_clk}]
 
-// SNES PLL: 27 * 16 / 5 = 86.4 MHz; CLKOUTD divides by four.
+// Reference both SNES PLL outputs to sys_clk so Gowin includes PLL delay on both paths.
 create_generated_clock -name fclk -source [get_ports {sys_clk}] -master_clock sys_clk -multiply_by 16 -divide_by 5 [get_nets {fclk}]
-create_generated_clock -name mclk -source [get_nets {fclk}] -master_clock fclk -divide_by 4 [get_nets {mclk}]
+create_generated_clock -name mclk -source [get_ports {sys_clk}] -master_clock sys_clk -multiply_by 4 -divide_by 5 [get_nets {mclk}]
 
 // HDMI PLL: 27 * 55 / 4 = 371.25 MHz; CLKDIV divides by five.
 create_generated_clock -name hclk5 -source [get_ports {sys_clk}] -master_clock sys_clk -multiply_by 55 -divide_by 4 [get_nets {hclk5}]
@@ -30,6 +30,10 @@ set_multicycle_path 2 -hold -start -from [get_clocks {fclk}] -to [get_clocks {mc
 
 // Header metadata is established while the SNES is held in reset.
 set_false_path -from [get_nets {smc_*}]
+
+// Asynchronous board buttons and status LEDs.
+set_false_path -from [get_ports {s0 s1}]
+set_false_path -to [get_ports {led*}]
 
 // Keep the existing audio CDC exceptions: sample words remain stable while
 // the synchronized toggle crosses from the audio domain into the pixel domain.
