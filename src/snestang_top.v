@@ -280,10 +280,12 @@ ODDRX1F ddr_fclk_p (
 
 `elsif NANO
 // Clocks for Nano 20K
+wire snes_ref;
 assign clk27 = sys_clk;
 gowin_pll_hdmi pll_hdmi (
     .clkin(sys_clk),            // 27 Mhz input
     .clkout(hclk5),             // 371.25Mhz
+    .clkoutd(snes_ref),         // 371.25 / 12 = 30.9375 MHz
     .lock(pll_hdmi_lock)
 );
 
@@ -295,10 +297,11 @@ CLKDIV #(.DIV_MODE(5)) div5 (
 );
 
 gowin_pll_snes pll_snes (
-    .clkin(sys_clk),
-    .clkout(fclk),              // 86.4
+    .clkin(snes_ref),
+    .reset(~pll_hdmi_lock),
+    .clkout(fclk),              // 30.9375 * 25 / 9 = 85.9375 MHz
     .clkoutp(fclk_p),           // 225-degrees shifted
-    .clkoutd(mclk),             // 21.6
+    .clkoutd(mclk),             // 21.484375 MHz
     .lock(pll_snes_lock)
 );
 

@@ -7,11 +7,10 @@ module scaler_video_tb;
   reg pixel = 0, mclk = 0, resetn = 0;
 `ifdef NANO
   localparam LEFT = 192, WIDTH = 896, TOP = 24, HEIGHT = 672, PAUSE_LINE = 2;
-  always #21600 pixel = ~pixel;
 `else
   localparam LEFT = 160, WIDTH = 960, TOP = 0, HEIGHT = 720, PAUSE_LINE = 1;
-  always #21484.4 pixel = ~pixel;
 `endif
+  always #21484.375 pixel = ~pixel;
   always #74250 mclk = ~mclk;
 
   reg  [10:0] cx = 0;
@@ -41,7 +40,16 @@ module scaler_video_tb;
       .pause_snes_for_frame_sync(paused)
   );
 
-  // Model 340 dots including the two long dots in horizontal blanking.
+  // Both Gowin scalers accept +interlace or +switch, with optional +odd.
+  integer frame = 0;
+  wire    interlace = $test$plusargs("interlace") || ($test$plusargs("switch") && frame >= 2 && frame < 5);
+  wire    odd = $test$plusargs("odd");
+  localparam FRAMES = 7;
+  wire [ 8:0] last_line = interlace && !field ? 262 : 261;
+  wire [10:0] last_tick = !interlace && field && line == 240 ? 1359 : 1363;
+  wire        normal_release = cy == TOP && cx >= LEFT && cx < LEFT + 100;
+  reg         after_long_field = 0;
+  wire        late_release = after_long_field && field && cy == TOP + 1;
   integer pause_cycles = 0, resumes = 0;
   always @(posedge mclk) begin
     if (resetn) begin
@@ -50,21 +58,24 @@ module scaler_video_tb;
         pause_cycles <= pause_cycles + 1;
       end else begin
         if (pause_cycles != 0) begin
-          if (pause_cycles % 2 || cy != TOP || cx < LEFT || cx >= LEFT + 100)
+          if (pause_cycles % 2 || !(normal_release || late_release))
             $fatal(1, "Bad sync release after %0d clocks at (%0d,%0d)", pause_cycles, cx, cy);
+          if (resumes != 0) $display("Field %b resumed at (%0d,%0d) after %0d clocks", field, cx, cy, pause_cycles);
           resumes      <= resumes + 1;
           pause_cycles <= 0;
         end
-        tick <= tick == 1363 ? 0 : tick + 1;
-        if (tick == 1363) begin
-          line <= line == 261 ? 0 : line + 1;
-          if (line == 261) field <= ~field;
+        tick <= tick == last_tick ? 0 : tick + 1;
+        if (tick == last_tick) begin
+          line <= line == last_line ? 0 : line + 1;
+          if (line == last_line) begin
+            after_long_field <= line == 262;
+            field            <= ~field;
+          end
         end
       end
     end
   end
 
-  integer frame;
   reg [7:0] x, y;
   reg [14:0] bgr;
   reg [23:0] expected;
@@ -76,11 +87,12 @@ module scaler_video_tb;
     dut.pause_snes_for_frame_sync = 0;
 `endif
     repeat (12) @(negedge pixel);
+    field  = odd;
     resetn = 1;
     // Start in vertical blanking so the first source lines can be buffered.
     cy     = 749;
     repeat (12 * 1650) @(negedge pixel);
-    for (frame = 0; frame < 2; frame = frame + 1) begin
+    for (frame = 0; frame < FRAMES; frame = frame + 1) begin
       for (cy = 0; cy < 750; cy = cy + 1) begin
         y = (cy - TOP) * 224 / HEIGHT;
         for (cx = 0; cx < 1650; cx = cx + 1) begin
@@ -88,7 +100,7 @@ module scaler_video_tb;
           expected = 0;
           if (cx >= LEFT && cx < LEFT + WIDTH && cy >= TOP && cy < TOP + HEIGHT) begin
             x        = (cx - LEFT) * 256 / WIDTH;
-            bgr      = {frame[0], y[5:0], x};
+            bgr      = {frame[0] ^ odd, y[5:0], x};
             expected = {bgr[4:0], 3'b0, bgr[9:5], 3'b0, bgr[14:10], 3'b0};
           end
           if (cy < 720 && dut.rgb !== expected)
@@ -96,7 +108,7 @@ module scaler_video_tb;
         end
       end
     end
-    if (resumes != 2) $fatal(1, "Expected two frame sync pauses, got %0d", resumes);
+    if (resumes != FRAMES) $fatal(1, "Expected %0d frame sync pauses, got %0d", FRAMES, resumes);
     $display("PASS %0dx%0d scaling, black borders and frame sync", WIDTH, HEIGHT);
     $finish;
   end

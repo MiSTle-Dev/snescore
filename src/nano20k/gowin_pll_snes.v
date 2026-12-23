@@ -7,12 +7,13 @@
 //Device Version: C
 //Created Time: Sat Mar 16 15:45:29 2024
 
-module gowin_pll_snes (clkout, clkoutp, clkoutd, lock, clkin);
+module gowin_pll_snes (clkout, clkoutp, clkoutd, lock, clkin, reset);
 
 output clkout;
 output clkoutp;
 output clkoutd;
 input clkin;
+input wire reset;
 
 output lock;
 wire clkoutd3_o;
@@ -28,7 +29,7 @@ rPLL rpll_inst (
     .CLKOUTP(clkoutp),
     .CLKOUTD(clkoutd),
     .CLKOUTD3(clkoutd3_o),
-    .RESET(gw_gnd),
+    .RESET(reset),
     .RESET_P(gw_gnd),
     .CLKIN(clkin),
     .CLKFB(gw_gnd),
@@ -40,11 +41,11 @@ rPLL rpll_inst (
     .FDLY({gw_vcc,gw_vcc,gw_vcc,gw_vcc})
 );
 
-defparam rpll_inst.FCLKIN = "27";
+defparam rpll_inst.FCLKIN = "30.9375";
 defparam rpll_inst.DYN_IDIV_SEL = "false";
-defparam rpll_inst.IDIV_SEL = 4;
+defparam rpll_inst.IDIV_SEL = 8;
 defparam rpll_inst.DYN_FBDIV_SEL = "false";
-defparam rpll_inst.FBDIV_SEL = 15;
+defparam rpll_inst.FBDIV_SEL = 24;
 defparam rpll_inst.DYN_ODIV_SEL = "false";
 defparam rpll_inst.ODIV_SEL = 8;
 defparam rpll_inst.PSDA_SEL = "1010";

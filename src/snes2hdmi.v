@@ -95,9 +95,14 @@ module snes2hdmi #(
     reg hdmi_first_line;
     reg pause_sync;     // pause for even number of cycles for PPU sdram access to stay in sync
     reg hdmi_first_line_r, hdmi_first_line_rr;
+    // After 263 lines, field 1 can reach refresh during HDMI line 1.
+    reg hdmi_second_line, hdmi_second_line_r, hdmi_second_line_rr;
+    wire release_window = hdmi_first_line_rr || (ys[8] && hdmi_second_line_rr);
     always @(posedge clk) begin
         hdmi_first_line_r <= hdmi_first_line;
         hdmi_first_line_rr <= hdmi_first_line_r;
+        hdmi_second_line_r <= hdmi_second_line;
+        hdmi_second_line_rr <= hdmi_second_line_r;
         if (pause_snes_for_frame_sync) pause_sync <= ~pause_sync;
         if (~sync_done) begin
             if (~pause_snes_for_frame_sync) begin
@@ -105,7 +110,7 @@ module snes2hdmi #(
                     pause_snes_for_frame_sync <= 1'b1;
                     pause_sync <= 0;
                 end
-            end else if (hdmi_first_line_rr && pause_sync) begin                 // HDMI frame start, now resume SNES
+            end else if (release_window && pause_sync) begin
                 pause_snes_for_frame_sync <= 1'b0;
                 sync_done <= 1'b1;
             end
@@ -114,6 +119,7 @@ module snes2hdmi #(
         if (ys[7:0] == 8'd200) sync_done <= 1'b0;               // reset sync_done for next frame
     end
     always @(posedge clk_pixel) begin
+        hdmi_second_line <= cy == 1;
         if (cy == 0 && cx >= 11'd160)
             hdmi_first_line <= 1;
         else
