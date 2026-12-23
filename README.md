@@ -14,6 +14,16 @@ The MiSTle GW5A-25K (`mistle_gw5a_25`) supports all DSP variants and the GSU (Su
 
 The Tang Nano 20k supports only DSP1 due to FPGA space constraints, covering most DSP-based games, including Super Mario Kart. It does not support GSU (Super FX) games.
 
+### Optional startup splash
+
+Copy [`contrib/splash.sfc`](contrib/splash.sfc) to the microSD card root. Create or edit `snes.ini` there and set the cartridge entry to
+
+```ini
+drive0=/sd/splash.sfc
+```
+
+Restart the core. Press **F12** or **Select + Start** and choose **Cartridge** to load a game. Saving settings with a game mounted replaces the startup cartridge.
+
 ## IcePi
 
 Both IcePi Zero and IcePi Zero XL support DSP cartridge add-on chips. IcePi Zero XL also supports the GSU (Super FX) chip, allowing games such as Super Mario World 2: Yoshi's Island and Star Fox to run.

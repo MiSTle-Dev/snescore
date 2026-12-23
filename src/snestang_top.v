@@ -1296,13 +1296,20 @@ localparam H_TOTAL_720P = 1647;
 `else
 localparam H_TOTAL_720P = 1650;
 `endif
+
+// Use black outside the OSD until the cartridge is loaded.
+reg [1:0] loaded_sync;
+always @(posedge hclk)
+    loaded_sync <= {loaded_sync[0], loaded};
+
 snes2hdmi #(.SNES_FREQ(SNES_FREQ), .PIXEL_FREQ(PIXEL_FREQ), .H_TOTAL_720P(H_TOTAL_720P)) s2h (
     .clk(mclk), .resetn(resetn), .pixel_resetn(hclk_resetn), .snes_refresh(refresh),
     .pause_snes_for_frame_sync(pause_snes_for_frame_sync),
     .dotclk(dotclk), .hblank(~hblankn),.vblank(~vblankn),.rgb5(rgb5),
     .xs(x_out), .ys(y_out),
-    .overlay(overlay), .overlay_x(overlay_x), .overlay_y(overlay_y),
-    .overlay_color(overlay_color),
+    .overlay(overlay || !loaded_sync[1]),
+    .overlay_color(overlay ? overlay_color : 15'd0),
+    .overlay_x(overlay_x), .overlay_y(overlay_y),
     .audio_l(audio_l), .audio_r(audio_r), .audio_ready(audio_ready),
 `ifdef LATTICE
     .aclk_tick(audio_ce),
