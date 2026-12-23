@@ -180,7 +180,7 @@ module snestang_top #(
 
     // LED
 `ifdef LATTICE
-    output wire [4:0] led,
+    output wire [4:0] led
 `else
     output wire [1:0] led
 `endif
@@ -918,7 +918,9 @@ wire        rv_req_ack = rv_sdram_req_ack;
 wire        rv_req_active = rv_req;
 wire [15:0] rv_dout = rv_sdram_dout;
 `endif
+`ifndef NO_RV
 wire [31:0] rv_rdata = {rv_dout, rv_dout0};
+`endif
 
 reg vram1_req;
 reg vram2_req;
@@ -1195,6 +1197,7 @@ assign osd_reset = 1'b0;
 `endif //  `ifdef MISTLE
 
 // -------------------------------------------------------------------------------
+`ifdef CONTROLLER_MISTLE
 mcu_spi mcu (
   .clk(mclk),
   .reset(reset),

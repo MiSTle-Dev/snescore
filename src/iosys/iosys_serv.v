@@ -184,6 +184,7 @@ wire        joystick_reg_sel = ext_valid && (ext_addr == 8'h40);
 
 wire        time_reg_sel = ext_valid && (ext_addr == 8'h50);        // milli-seconds since start-up (overflows in 49 days)
 wire        cycle_reg_sel = ext_valid && (ext_addr == 8'h54);       // cycles counter (overflows every 200 seconds)
+reg [31:0]  time_reg, cycle_reg;
 
 wire        id_reg_sel = ext_valid && (ext_addr == 8'h60);
 
@@ -464,7 +465,6 @@ assign ram_rdata = rv_rdata;
 assign ram_ready = rv_ready;
 
 // Time counter register
-reg [31:0] time_reg, cycle_reg;
 reg [$clog2(FREQ/1000)-1:0] time_cnt;
 
 always @(posedge clk, negedge resetn) begin

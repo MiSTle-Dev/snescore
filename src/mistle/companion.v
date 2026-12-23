@@ -169,7 +169,7 @@ wire sdc_iack = int_ack[3];
 wire sdc_int;
 `endif
 
-hid hid (
+mistle_hid hid (
   .clk(clk),
   .reset(!resetn),
 
