@@ -3,46 +3,34 @@
 // m1nl 2026.9
 //
 // Fixed 8 MiB SDRAM: four 2 MiB banks, 2K rows, 256 32-bit words per row.
-// Channel 0 serves WRAM, ROM, and BSRAM, in that priority order.
-// ROM retains the Nano mapping across banks 0/1: logical addresses mirror
-// every 4 MiB. WRAM occupies 0x3E0000-0x3FFFFF; BSRAM occupies
-// 0x3C0000-0x3DFFFF (128 KiB, mirrored across its logical address window).
-// Channel 1 serves ARAM first, then RV. ARAM starts at bank 2 offset 0;
-// RV uses the upper 1 MiB of bank 2 and maps its 0x700000 window to BSRAM.
-// As in the original Nano controller, RV requires channel 0 to be idle.
+// CH0 serves WRAM, ROM and BSRAM in priority order. The 4 MiB ROM mirrors
+// at bit 22. Offsets 0x000000-0x3AFFFF map directly, 0x3B0000-0x3FFFFF
+// move to 0x4B0000-0x4FFFFF. BSRAM and WRAM stay at 0x3C0000 and 0x3E0000.
+// ARAM has two 64 KiB copies at 0x3B0000 and 0x400000. CH1 reads
+// the copy outside CH0's bank. Posted writes use both channels together.
+// Reset leaves SDRAM untouched. Unwritten ARAM bytes are unspecified.
+// RV uses 0x500000-0x5FFFFF or the BSRAM alias and requires CH0 idle.
 // VRAM occupies the last 64 KiB of bank 3 (0x7F0000-0x7FFFFF).
-// Host transfers are 16 bits wide; address bit 1 selects the SDRAM halfword,
-// and the two host mask bits select byte lanes within that halfword.
-// The schedule assumes CL2 SDRAM and a fast clock near 86 MHz.
 //
-// SDRAM is accessed in an interleaving style like this (RAS: bank activation,
-//   CAS: read/write commands, DATA: read data available),
+// Eight fast clocks per frame, CL2 at about 86 MHz. All CAS commands
+// auto-precharge. CH1 writes only alongside a write or an idle CH0.
 //
-//   Normal schedule      Delayed write
-//   CH0   AR/RV VRAM    CH0   AR/RV VRAM
-//  ---------------------------------------------
-// 0 RAS                 RAS
-// 1       RAS   <LZ>                <LZ>
-// 2 R/W         DATA    READ        DATA
-// 3       READ                RAS
-// 4 <LZ>        RAS     <LZ>        RAS
-// 5 DATA                DATA
-// 6       DATA                WRITE
-// 7             R/W                 R/W
+//        CH0              CH1              VRAM
+// 0      ACT
+// 1                       ACT / ARAM ACK
+// 2      R/W, ACK                          DATA
+// 3                       R/W, RV ACK
+// 4                                        ACT
+// 5      DATA
+// 6                       DATA
+// 7                                        R/W, ACK
 //
-// As can be seen, there are two schedules depending on operations by the first two channels
-// (ROM/WRAM/BSRAM, and ARAM/RV):
-// - Normal schedule: READ-READ, WRITE-READ, WRITE-WRITE
-// - Delayed write: READ-WRITE
+// Paired ARAM writes use cycles 3 and 4 to leave cycle 2 free for VRAM
+// read data. VRAM still reserves at 4, with ACT at 5 and CAS at 7.
 //
-// Requests use a toggle handshake: the host sets addr/din/we and toggles req.
-// ACK copies req after reservation, allowing the host to queue another request.
-// ACK does not imply returned read data is ready. ROM and BSRAM have separate
-// done toggles; ROM writes use ACK only, while BSRAM writes also toggle done.
-// Channel 0 reserves at cycle 0 and ACKs at cycle 2. ARAM reserves and ACKs
-// at cycle 1, or cycle 3 for a delayed write. VRAM reserves at cycle 4 and
-// ACKs at cycle 7. RV ACKs at its cycle-3/6 CAS command. Reads return at
-// cycles 5, 6, and 2 for channels 0, 1, and 2 respectively.
+// Hosts toggle req with stable payload until ACK. ARAM write ACK means
+// queued, not committed. ROM and BSRAM reads toggle done at cycle 5 or 7.
+// BSRAM writes toggle done at cycle 2. ROM writes use ACK only.
 //
 // A rising clkref edge realigns an idle schedule to cycle 3. Busy channels
 // keep their reserved transaction until its command/data sequence completes.
@@ -100,7 +88,7 @@ module sdram_snes
     // GSU ROM/BSRAM requests yield for required refresh; no RV starvation gate.
     input      [22:1] rom_addr,     // logical word address; bit 22 mirrors into the 4 MiB ROM region
     input      [15:0] rom_din,
-    output reg [15:0] rom_dout,     // last ROM halfword read from bank 0 or 1
+    output reg [15:0] rom_dout,     // last ROM halfword read
     output reg        rom_done,
     input             rom_gsu,
     input             rom_req,
@@ -125,7 +113,7 @@ module sdram_snes
     input             bsram_we,
     input             bsram_gsu,
 
-    // ARAM access uses bank 2
+    // ARAM reads use bank 1 or 2
     input      [15:0] aram_addr,
     input       [7:0] aram_din,
     output reg [15:0] aram_dout,
@@ -222,8 +210,12 @@ localparam PORT_NONE  = 3'd0;
 localparam PORT_WRAM  = 3'd1;
 localparam PORT_ROM   = 3'd2;
 localparam PORT_BSRAM = 3'd3;
+localparam PORT_ARAM_WRITE = 3'd4; // paired ARAM write, both channels
 
-localparam PORT_ARAM  = 3'd1;
+localparam [6:0] ARAM_A = 7'h3B;
+localparam [6:0] ARAM_B = 7'h40;
+
+localparam PORT_ARAM_READ  = 3'd1;
 localparam PORT_RV    = 3'd2;
 
 localparam PORT_VRAM  = 3'd1;
@@ -239,7 +231,7 @@ reg  [2:0] next_we;
 reg  [2:0] next_oe;
 
 reg aram_req_last;
-reg write_delay;
+reg late_vram_act;
 reg clkref_r;
 
 always @(posedge clk)
@@ -257,6 +249,7 @@ always @(posedge clk, negedge resetn) begin
         do_refresh <= 0;
         can_refresh <= 0;
         need_refresh <= 0;
+
     end else if (refresh) begin
         do_refresh   <= 1'b0;
         can_refresh  <= 1'b0;
@@ -275,10 +268,78 @@ end
 assign refreshing = refresh;
 assign ready      = normal;
 
-// Channel 0: preserve the Nano's 4 MiB ROM and 128 KiB WRAM/BSRAM maps.
+// Slot 0 holds the oldest posted byte. Slot 1 is valid only when both are full.
+// Both channels reserve slot 0 before it is retired at cycle 1. A simultaneous
+// push can use the freed slot without changing either valid bit.
+reg [23:0] aram_slot0, aram_slot1;
+reg        aram_slot0_valid, aram_slot1_valid;
+
+wire       aram_pending   = aram_req != aram_req_ack;
+wire       aram_read      = aram_pending && !aram_we;
+wire [6:0] aram_read_bank = addr_latch[0][22] ? ARAM_A : ARAM_B;
+
+wire       paired_write = port[0] == PORT_ARAM_WRITE;
+wire       push_aram    = aram_pending && aram_we && (!aram_slot1_valid || paired_write);
+
+wire [15:0] mirror_addr = aram_slot0[23:8];
+wire [15:0] mirror_data = {2{aram_slot0[7:0]}};
+wire  [1:0] mirror_ds   = {mirror_addr[0], ~mirror_addr[0]};
+
+wire ch0_idle = port[0] == PORT_NONE;
+
+always @(posedge clk, negedge resetn) begin
+    if (!resetn) begin
+        aram_slot0_valid <= 1'b0;
+        aram_slot1_valid <= 1'b0;
+        aram_req_ack <= 0;
+
+    end else if (normal && cycle[1]) begin
+        if (push_aram || next_port[1] == PORT_ARAM_READ)
+            aram_req_ack <= aram_req;
+        if (paired_write && aram_slot1_valid)
+            aram_slot0 <= aram_slot1;
+        if (push_aram) begin
+            if (!aram_slot0_valid || (paired_write && !aram_slot1_valid))
+                aram_slot0 <= {aram_addr, aram_din};
+            else
+                aram_slot1 <= {aram_addr, aram_din};
+        end
+        case ({push_aram, paired_write})
+            2'b10: {aram_slot1_valid, aram_slot0_valid} <= {aram_slot0_valid, 1'b1};
+            2'b01: {aram_slot1_valid, aram_slot0_valid} <= {1'b0, aram_slot1_valid};
+            default: ;
+        endcase
+    end
+end
+
+// The queue cannot change between a read's reservation and return. Register
+// the byte overlays at CAS to keep address comparisons off the DQ path.
+reg  [1:0] forward_mask;
+reg [15:0] forward_data;
+
+wire slot0_match = aram_slot0_valid && aram_slot0[23:9] == addr_latch[1][15:1];
+wire slot1_match = aram_slot1_valid && aram_slot1[23:9] == addr_latch[1][15:1];
+
+wire [15:0] read_half = addr_latch[1][1] ? dq_in[31:16] : dq_in[15:0];
+
+always @(posedge clk) begin
+    if (cycle[3]) begin
+        forward_mask[0] <= (slot0_match && !aram_slot0[8]) || (slot1_match && !aram_slot1[8]);
+        forward_mask[1] <= (slot0_match && aram_slot0[8]) || (slot1_match && aram_slot1[8]);
+
+        forward_data[ 7:0] <= slot1_match && !aram_slot1[8] ? aram_slot1[7:0] : aram_slot0[7:0];
+        forward_data[15:8] <= slot1_match && aram_slot1[8] ? aram_slot1[7:0] : aram_slot0[7:0];
+    end
+end
+
+// Channel 0. Only use otherwise idle frames for paired writes. Yield to
+// requested refresh unless the queue is full. VRAM can block refresh for
+// several frames and the DSP cannot wait for space in the queue.
+// Default to the ARAM address to keep write eligibility off the address mux.
+// ARAM_A keeps bit 22 low for CH1 bank selection when CH0 is idle.
 always @(*) begin
     next_port[0] = PORT_NONE;
-    next_addr[0] = 0;
+    next_addr[0] = {ARAM_A, mirror_addr};
     next_we[0] = 0;
     next_oe[0] = 0;
     next_ds[0] = 0;
@@ -292,7 +353,8 @@ always @(*) begin
         next_oe[0] = ~wram_we;
     end else if ((rom_req ^ rom_req_ack) && (!rom_gsu || !need_refresh)) begin
         next_port[0] = PORT_ROM;
-        next_addr[0] = {1'b0, rom_addr[21:1], 1'b0};
+        next_addr[0] = rom_addr[21:16] >= 6'h3B ?
+                       {3'b100, rom_addr[19:1], 1'b0} : {1'b0, rom_addr[21:1], 1'b0};
         next_din[0] = rom_din;
         next_ds[0] = rom_ds;
         next_we[0] = rom_we;
@@ -304,30 +366,39 @@ always @(*) begin
         next_ds[0] = bsram_ds;
         next_we[0] = bsram_we;
         next_oe[0] = ~bsram_we;
+    end else if (aram_slot0_valid && !aram_read && (!need_refresh || aram_slot1_valid)) begin
+        next_port[0] = PORT_ARAM_WRITE;
+        next_din[0] = mirror_data;
+        next_ds[0] = mirror_ds;
+        next_we[0] = 1;
     end
 end
 
-// Channel 1: ARAM wins; RV keeps the Nano mapping and channel-0 idle gate.
+// Use the actual cycle-0 reservation for bank selection and RV exclusion.
+// Bank 2 is the default unless CH0 reserved the relocated ROM region.
+// Select the RV address by default, even when no command is issued.
 always @(*) begin
     next_port[1] = PORT_NONE;
-    next_addr[1] = 0;
+    if (rv_addr[22:20] == 3'b111)
+        next_addr[1] = {6'b01_1110, rv_addr[16:1], 1'b0};
+    else
+        next_addr[1] = {3'b10_1, rv_addr[19:1], 1'b0};
     next_we[1] = 0;
     next_oe[1] = 0;
     next_ds[1] = 0;
     next_din[1] = 0;
-    if (aram_req ^ aram_req_ack) begin
-        next_port[1] = PORT_ARAM;
-        next_addr[1] = {7'b10_00000, aram_addr};
-        next_we[1]   = aram_we;
-        next_oe[1]   = ~aram_we;
-        next_din[1]  = {aram_din, aram_din};
-        next_ds[1]   = {aram_addr[0], ~aram_addr[0]};
-    end else if (next_port[0] == PORT_NONE && !need_refresh && (rv_req ^ rv_req_ack)) begin
+    if (paired_write) begin
+        next_port[1] = PORT_ARAM_WRITE;
+        next_addr[1] = {ARAM_B, mirror_addr};
+        next_we[1] = 1;
+        next_din[1] = mirror_data;
+        next_ds[1] = mirror_ds;
+    end else if (aram_read) begin
+        next_port[1] = PORT_ARAM_READ;
+        next_addr[1] = {aram_read_bank, aram_addr};
+        next_oe[1] = 1;
+    end else if (ch0_idle && !need_refresh && (rv_req ^ rv_req_ack)) begin
         next_port[1] = PORT_RV;
-        if (rv_addr[22:20] == 3'b111)
-            next_addr[1] = {6'b01_1110, rv_addr[16:1], 1'b0};
-        else
-            next_addr[1] = {3'b10_1, rv_addr[19:1], 1'b0};
         next_din[1] = rv_din;
         next_ds[1] = rv_ds;
         next_we[1] = rv_we;
@@ -409,13 +480,12 @@ always @(posedge clk, negedge resetn) begin
         refresh <= 0;
         total_refresh <= 0;
         aram_req_last <= 0;
+        late_vram_act <= 0;
         oe_latch <= 0;
         we_latch <= 0;
-        write_delay <= 0;
         wram_req_ack <= 0;
         rom_req_ack <= 0;
         bsram_req_ack <= 0;
-        aram_req_ack <= 0;
         rv_req_ack <= 0;
         vram1_ack <= 0;
         vram2_ack <= 0;
@@ -459,6 +529,9 @@ always @(posedge clk, negedge resetn) begin
             cycle <= {cycle[6:0], cycle[7]};
 
             if (clkref && ~clkref_r && !refresh &&
+                !(cycle[0] && next_port[0] != PORT_NONE) &&
+                !(cycle[1] && next_port[1] != PORT_NONE) &&
+                !(cycle[4] && next_port[2] != PORT_NONE) &&
                 !(|oe_latch) && !(|we_latch)) begin
                 cycle <= 8'b00001000;  // cycle 3: refresh sees registered VRAM requests
             end
@@ -478,11 +551,10 @@ always @(posedge clk, negedge resetn) begin
                 ds[0] <= next_ds[0];
                 if (next_port[0] != PORT_NONE && (next_oe[0] || next_we[0]))
                     cmd <= CMD_BankActivate;
-                write_delay <= next_oe[0] & next_we[1];     // delay ARAM writes when channel 0 reads
             end
 
             // Channel 1 - ARAM or RV (RV can target the bank-1 BSRAM window)
-            if (cycle[1] & ~write_delay | cycle[3] & write_delay) begin
+            if (cycle[1]) begin
                 port[1] <= next_port[1];
                 { we_latch[1], oe_latch[1] } <= { next_we[1], next_oe[1] };
                 addr_latch[1] <= next_addr[1];
@@ -492,13 +564,13 @@ always @(posedge clk, negedge resetn) begin
                 ds[1] <= next_ds[1];
                 if (next_port[1] != PORT_NONE) begin
                     cmd <= CMD_BankActivate;
-                    if (next_port[1] == PORT_ARAM) aram_req_ack <= aram_req;
                     aram_req_last <= 1'b1;
                 end
             end
 
             // Channel 2 - bank 3 VRAM
             if (cycle[4]) begin
+                late_vram_act <= paired_write && next_port[2] != PORT_NONE;
                 port[2] <= next_port[2];
                 { we_latch[2], oe_latch[2] } <= { next_we[2], next_oe[2] };
                 addr_latch[2] <= next_addr[2];
@@ -506,14 +578,21 @@ always @(posedge clk, negedge resetn) begin
                 SDRAM_BA <= 2'b11;
                 din_latch[2] <= next_din[2];
                 ds[2] <= next_ds[2];
-                if (next_port[2] != PORT_NONE)
+                if (!paired_write && next_port[2] != PORT_NONE)
                     cmd <= CMD_BankActivate;
+            end
+            if (cycle[5] && late_vram_act) begin
+                a <= addr_latch[2][20:10];
+                SDRAM_BA <= 2'b11;
+                cmd <= CMD_BankActivate;
             end
 
             // The cycle-3 alignment puts this decision one fast clock after the
             // mclk request capture. Check registered toggles, not the live PPU
             // address calculation: pending requests exclude the next VRAM slot.
-            if (cycle[2] && do_refresh &&
+            // The previous frame's cycle-5 ACT or cycle-7 WRITE would
+            // leave only 5 or 3 clocks until refresh (tRC=6, tWR+tRP=4).
+            if (cycle[2] && do_refresh && !late_vram_act && !we_latch[2] &&
                 (vram1_req == vram1_ack) && (vram2_req == vram2_ack) &&
                 !we_latch[0] && !oe_latch[0] && !we_latch[1] && !oe_latch[1]) begin
                 refresh <= 1'b1;
@@ -531,8 +610,9 @@ always @(posedge clk, negedge resetn) begin
             if (cycle[0]) refresh <= 1'b0;
 
             // CAS
-            // ROM, WRAM, BSRAM
-            if (cycle[2] && (oe_latch[0] || we_latch[0])) begin
+            // Bank 2 gets the posted byte at cycle 3 through CH1. Bank 1
+            // follows at cycle 4, four clocks before its next possible ACT.
+            if ((paired_write ? cycle[4] : cycle[2]) && (oe_latch[0] || we_latch[0])) begin
                 cmd <= we_latch[0]?CMD_Write:CMD_Read;
                 if (we_latch[0]) begin
                     dq_oen <= 0;
@@ -556,7 +636,7 @@ always @(posedge clk, negedge resetn) begin
             end
 
             // ARAM/RV
-            if (cycle[3] & ~write_delay | cycle[6] & write_delay) begin
+            if (cycle[3]) begin
                 if (oe_latch[1] || we_latch[1]) begin
                     cmd <= we_latch[1]?CMD_Write:CMD_Read;
                     if (we_latch[1]) begin
@@ -627,8 +707,11 @@ always @(posedge clk, negedge resetn) begin
             // ARAM/RV
             if (cycle[6] && oe_latch[1]) begin
                 case (port[1])
-                PORT_ARAM: aram_dout <= addr_latch[1][1] ? dq_in[31:16] : dq_in[15:0];
-                PORT_RV: rv_dout <= addr_latch[1][1] ? dq_in[31:16] : dq_in[15:0];
+                PORT_ARAM_READ: begin
+                    aram_dout[7:0] <= forward_mask[0] ? forward_data[7:0] : read_half[7:0];
+                    aram_dout[15:8] <= forward_mask[1] ? forward_data[15:8] : read_half[15:8];
+                end
+                PORT_RV: rv_dout <= read_half;
                 default: ;
                 endcase
             end
