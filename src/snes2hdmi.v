@@ -278,6 +278,7 @@ module snes2hdmi #(
 
     hdmi #( .VIDEO_ID_CODE(VIDEOID),
             .H_TOTAL_720P(H_TOTAL_720P),
+            .PIXEL_FREQ_720P(PIXEL_FREQ),
             .DVI_OUTPUT(0),
             .VIDEO_REFRESH_RATE(VIDEO_REFRESH),
             .IT_CONTENT(1),

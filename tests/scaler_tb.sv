@@ -13,12 +13,13 @@ module scaler_tb;
   always #5 pixel = ~pixel;
 
 `ifdef LATTICE
-  localparam H_TOTAL = 1650;
+  localparam H_TOTAL = 1597, PIXEL_HZ = 72_000_000;
 `else
-  localparam H_TOTAL = 1647;
+  localparam H_TOTAL = 1647, PIXEL_HZ = 74_250_000;
 `endif
   snes2hdmi #(
-      .H_TOTAL_720P(H_TOTAL)
+      .H_TOTAL_720P(H_TOTAL),
+      .PIXEL_FREQ  (PIXEL_HZ)
   ) dut (
       .clk          (1'b0),
       .clk_pixel    (pixel),

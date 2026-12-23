@@ -1,17 +1,16 @@
-// diamond 3.7 accepts this PLL
-// diamond 3.8-3.9 is untested
-// diamond 3.10 or higher is likely to abort with error about unable to use feedback signal
-// cause of this could be from wrong CPHASE/FPHASE parameters
+// 50 MHz * 36 / 5 * 2 = 720 MHz VCO.
 module ecp5_hdmi_pll
 (
-    input clkin, // 27.27 MHz, 0 deg
-    output clkout0, // 370.872 MHz, 0 deg
-    output clkout1, // 74.1744 MHz, 0 deg
-    output locked
+    input wire clkin,
+    output wire clkout0, // HDMI serializer
+    output wire clkout1, // HDMI pixels
+    output wire clkout2, // USB
+    output wire locked
 );
-(* FREQUENCY_PIN_CLKI="27.27" *)
-(* FREQUENCY_PIN_CLKOP="370.872" *)
-(* FREQUENCY_PIN_CLKOS="74.1744" *)
+(* FREQUENCY_PIN_CLKI="50" *)
+(* FREQUENCY_PIN_CLKOP="360" *)
+(* FREQUENCY_PIN_CLKOS="72" *)
+(* FREQUENCY_PIN_CLKOS2="60" *)
 (* ICP_CURRENT="12" *) (* LPF_RESISTOR="8" *) (* MFG_ENABLE_FILTEROPAMP="1" *) (* MFG_GMCREF_SEL="2" *)
 EHXPLLL #(
         .PLLRST_ENA("DISABLED"),
@@ -31,14 +30,19 @@ EHXPLLL #(
         .CLKOS_DIV(10),
         .CLKOS_CPHASE(9),
         .CLKOS_FPHASE(0),
+        .CLKOS2_ENABLE("ENABLED"),
+        .CLKOS2_DIV(12),
+        .CLKOS2_CPHASE(11),
+        .CLKOS2_FPHASE(0),
         .FEEDBK_PATH("CLKOP"),
-        .CLKFB_DIV(68)
+        .CLKFB_DIV(36)
     ) pll_i (
         .RST(1'b0),
         .STDBY(1'b0),
         .CLKI(clkin),
         .CLKOP(clkout0),
         .CLKOS(clkout1),
+        .CLKOS2(clkout2),
         .CLKFB(clkout0),
         .CLKINTFB(),
         .PHASESEL0(1'b0),

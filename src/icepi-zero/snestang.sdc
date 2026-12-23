@@ -1,8 +1,8 @@
 create_clock -name sys_clk -period 20 -waveform {0 10} [get_ports {sys_clk}]
-create_clock -name fclk -period 11.667 -waveform {0 5.834} [get_nets {fclk}]
+create_clock -name fclk -period 11.636364 -waveform {0 5.818182} [get_nets {fclk}]
 create_generated_clock -name mclk -source [get_nets {fclk}] -divide_by 4 [get_nets {mclk}]
 
-create_clock -name hclk5 -period 2.696 -waveform {0 1.348} [get_nets {hclk5}]
+create_clock -name hclk5 -period 2.777778 -waveform {0 1.388889} [get_nets {hclk5}]
 create_generated_clock -name hclk -source [get_nets {hclk5}] -master_clock hclk5 -divide_by 5 [get_nets {hclk}]
 
 create_clock -name uclk -period 16.667 -waveform {0 8.3335} [get_nets {uclk}]

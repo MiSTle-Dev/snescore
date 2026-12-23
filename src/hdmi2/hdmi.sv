@@ -61,7 +61,8 @@ module hdmi
     // external signal.
     parameter int START_X = 0,
     parameter int START_Y = 0,
-    parameter int H_TOTAL_720P = 1650
+    parameter int H_TOTAL_720P = 1650,
+    parameter int PIXEL_FREQ_720P = 74_250_000
 )
 (
     input logic clk_pixel_x5,
@@ -203,7 +204,7 @@ end
 
 localparam real VIDEO_RATE = (VIDEO_ID_CODE == 1 ? 25.2E6
     : VIDEO_ID_CODE == 2 || VIDEO_ID_CODE == 3 ? 27.027E6
-    : VIDEO_ID_CODE == 4 ? 74.25E6
+    : VIDEO_ID_CODE == 4 ? PIXEL_FREQ_720P
     : VIDEO_ID_CODE == 16 ? 148.5E6
     : VIDEO_ID_CODE == 17 || VIDEO_ID_CODE == 18 ? 27E6
     : VIDEO_ID_CODE == 19 ? 74.25E6

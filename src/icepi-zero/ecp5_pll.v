@@ -1,21 +1,17 @@
-// diamond 3.7 accepts this PLL
-// diamond 3.8-3.9 is untested
-// diamond 3.10 or higher is likely to abort with error about unable to use feedback signal
-// cause of this could be from wrong CPHASE/FPHASE parameters
+// 50 MHz * 55 / 8 * 2 = 687.5 MHz VCO. CLKOP is used only for feedback.
 module ecp5_pll
 (
-    input clkin, // 50 MHz, 0 deg
-    output clkout0, // 60 MHz, 0 deg
-    output clkout1, // 21.4286 MHz, 0 deg
-    output clkout2, // 85.7143 MHz, 0 deg
-    output clkout3, // 27.2727 MHz, 0 deg
-    output locked
+    input wire clkin,
+    output wire clkout1, // SNES
+    output wire clkout2, // SDRAM
+    output wire locked
 );
+wire clkfb;
+
 (* FREQUENCY_PIN_CLKI="50" *)
-(* FREQUENCY_PIN_CLKOP="60" *)
-(* FREQUENCY_PIN_CLKOS="21.4286" *)
-(* FREQUENCY_PIN_CLKOS2="85.7143" *)
-(* FREQUENCY_PIN_CLKOS3="27.2727" *)
+(* FREQUENCY_PIN_CLKOP="343.75" *)
+(* FREQUENCY_PIN_CLKOS="21.484375" *)
+(* FREQUENCY_PIN_CLKOS2="85.9375" *)
 (* ICP_CURRENT="12" *) (* LPF_RESISTOR="8" *) (* MFG_ENABLE_FILTEROPAMP="1" *) (* MFG_GMCREF_SEL="2" *)
 EHXPLLL #(
         .PLLRST_ENA("DISABLED"),
@@ -26,34 +22,29 @@ EHXPLLL #(
         .OUTDIVIDER_MUXB("DIVB"),
         .OUTDIVIDER_MUXC("DIVC"),
         .OUTDIVIDER_MUXD("DIVD"),
-        .CLKI_DIV(5),
+        .CLKI_DIV(8),
         .CLKOP_ENABLE("ENABLED"),
-        .CLKOP_DIV(10),
-        .CLKOP_CPHASE(9),
+        .CLKOP_DIV(2),
+        .CLKOP_CPHASE(1),
         .CLKOP_FPHASE(0),
         .CLKOS_ENABLE("ENABLED"),
-        .CLKOS_DIV(28),
-        .CLKOS_CPHASE(27),
+        .CLKOS_DIV(32),
+        .CLKOS_CPHASE(31),
         .CLKOS_FPHASE(0),
         .CLKOS2_ENABLE("ENABLED"),
-        .CLKOS2_DIV(7),
-        .CLKOS2_CPHASE(6),
+        .CLKOS2_DIV(8),
+        .CLKOS2_CPHASE(7),
         .CLKOS2_FPHASE(0),
-        .CLKOS3_ENABLE("ENABLED"),
-        .CLKOS3_DIV(22),
-        .CLKOS3_CPHASE(21),
-        .CLKOS3_FPHASE(0),
         .FEEDBK_PATH("CLKOP"),
-        .CLKFB_DIV(6)
+        .CLKFB_DIV(55)
     ) pll_i (
         .RST(1'b0),
         .STDBY(1'b0),
         .CLKI(clkin),
-        .CLKOP(clkout0),
+        .CLKOP(clkfb),
         .CLKOS(clkout1),
         .CLKOS2(clkout2),
-        .CLKOS3(clkout3),
-        .CLKFB(clkout0),
+        .CLKFB(clkfb),
         .CLKINTFB(),
         .PHASESEL0(1'b0),
         .PHASESEL1(1'b0),

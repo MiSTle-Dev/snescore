@@ -7,6 +7,7 @@ module rst_sync (
     input wire clk_uclk,
     input wire pll_snes_lock,
     input wire pll_hdmi_lock,
+    input wire pll_usb_lock,
     input wire sdram_ready,
     output wire rst_mclk_n,
     output wire rst_fclk_n,
@@ -36,8 +37,8 @@ always @(posedge clk_hclk or negedge pll_hdmi_lock)
     else if (!sdram_ready) hclk_sync <= 3'b000;
     else                   hclk_sync <= {hclk_sync[1:0], 1'b1};
 
-always @(posedge clk_uclk or negedge pll_snes_lock)
-    if (!pll_snes_lock)   uclk_sync <= 3'b000;
+always @(posedge clk_uclk or negedge pll_usb_lock)
+    if (!pll_usb_lock)    uclk_sync <= 3'b000;
     else if (!sdram_ready) uclk_sync <= 3'b000;
     else                   uclk_sync <= {uclk_sync[1:0], 1'b1};
 

@@ -12,15 +12,12 @@ module scaler_video_tb;
   localparam LEFT = 160, WIDTH = 960, TOP = 0, HEIGHT = 720, PAUSE_LINE = 1;
 `endif
 `ifdef LATTICE
-  // IcePi PLLs yield an MCLK/pixel clock ratio of 275/952.
-  localparam H_TOTAL = 1650;
-  always #275 pixel = ~pixel;
-  always #952 mclk = ~mclk;
+  localparam H_TOTAL = 1597, PIXEL_HZ = 72_000_000;
 `else
-  localparam H_TOTAL = 1647;
-  always #21484.375 pixel = ~pixel;
-  always #74250 mclk = ~mclk;
+  localparam H_TOTAL = 1647, PIXEL_HZ = 74_250_000;
 `endif
+  always #21484.375 pixel = ~pixel;
+  always #(PIXEL_HZ / 1000) mclk = ~mclk;
 
   reg  [10:0] cx = 0;
   reg  [ 9:0] cy = 0;
@@ -34,7 +31,8 @@ module scaler_video_tb;
   wire [14:0] pattern = {field, line[5:0], sx};
 
   snes2hdmi #(
-      .H_TOTAL_720P(H_TOTAL)
+      .H_TOTAL_720P(H_TOTAL),
+      .PIXEL_FREQ  (PIXEL_HZ)
   ) dut (
       .clk                      (mclk),
       .clk_pixel                (pixel),
