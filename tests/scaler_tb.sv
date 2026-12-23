@@ -12,7 +12,14 @@ module scaler_tb;
   wire [14:0] color;
   always #5 pixel = ~pixel;
 
-  snes2hdmi dut (
+`ifdef LATTICE
+  localparam H_TOTAL = 1650;
+`else
+  localparam H_TOTAL = 1647;
+`endif
+  snes2hdmi #(
+      .H_TOTAL_720P(H_TOTAL)
+  ) dut (
       .clk          (1'b0),
       .clk_pixel    (pixel),
       .resetn       (resetn),
@@ -59,7 +66,7 @@ module scaler_tb;
     // Include horizontal blanking. Check both empty columns before the title.
     for (cy = 0; cy < 300; cy = cy + 1) begin
       row = (cy - TOP) * 224 / HEIGHT;
-      for (cx = 0; cx < 1650; cx = cx + 1) begin
+      for (cx = 0; cx < H_TOTAL; cx = cx + 1) begin
         @(negedge pixel);
         if (row >= 80 && row < 88 && cx >= LEFT && cx < LEFT + WIDTH) begin
           if (dut.rgb === TEXT) lit = lit + 1;

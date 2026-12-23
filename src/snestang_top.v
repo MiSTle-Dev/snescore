@@ -1290,7 +1290,13 @@ wire       tmds_clk_n;
 wire [2:0] tmds_d_n;
 `endif
 
-snes2hdmi #(.SNES_FREQ(SNES_FREQ), .PIXEL_FREQ(PIXEL_FREQ)) s2h (
+// Shorten Gowin horizontal blanking by three pixels for 60.109 Hz at 74.25 MHz.
+`ifdef GOWIN
+localparam H_TOTAL_720P = 1647;
+`else
+localparam H_TOTAL_720P = 1650;
+`endif
+snes2hdmi #(.SNES_FREQ(SNES_FREQ), .PIXEL_FREQ(PIXEL_FREQ), .H_TOTAL_720P(H_TOTAL_720P)) s2h (
     .clk(mclk), .resetn(resetn), .pixel_resetn(hclk_resetn), .snes_refresh(refresh),
     .pause_snes_for_frame_sync(pause_snes_for_frame_sync),
     .dotclk(dotclk), .hblank(~hblankn),.vblank(~vblankn),.rgb5(rgb5),

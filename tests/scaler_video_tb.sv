@@ -1,5 +1,6 @@
 // iverilog -g2012 -i -DNANO -s scaler_video_tb -o /tmp/nano_video src/snes2hdmi_nano.v tests/scaler_video_tb.sv && vvp /tmp/nano_video
 // iverilog -g2012 -i -s scaler_video_tb -o /tmp/regular_video src/snes2hdmi.v tests/scaler_video_tb.sv && vvp /tmp/regular_video
+// iverilog -g2012 -i -DLATTICE -s scaler_video_tb -o /tmp/icepi_video src/snes2hdmi.v tests/scaler_video_tb.sv && vvp /tmp/icepi_video +interlace
 `timescale 1ns / 1ps
 
 module scaler_video_tb;
@@ -10,8 +11,16 @@ module scaler_video_tb;
 `else
   localparam LEFT = 160, WIDTH = 960, TOP = 0, HEIGHT = 720, PAUSE_LINE = 1;
 `endif
+`ifdef LATTICE
+  // IcePi PLLs yield an MCLK/pixel clock ratio of 275/952.
+  localparam H_TOTAL = 1650;
+  always #275 pixel = ~pixel;
+  always #952 mclk = ~mclk;
+`else
+  localparam H_TOTAL = 1647;
   always #21484.375 pixel = ~pixel;
   always #74250 mclk = ~mclk;
+`endif
 
   reg  [10:0] cx = 0;
   reg  [ 9:0] cy = 0;
@@ -24,7 +33,9 @@ module scaler_video_tb;
   wire [ 7:0] sy = line < 224 ? line[7:0] : 8'd224;
   wire [14:0] pattern = {field, line[5:0], sx};
 
-  snes2hdmi dut (
+  snes2hdmi #(
+      .H_TOTAL_720P(H_TOTAL)
+  ) dut (
       .clk                      (mclk),
       .clk_pixel                (pixel),
       .resetn                   (resetn),
@@ -40,16 +51,14 @@ module scaler_video_tb;
       .pause_snes_for_frame_sync(paused)
   );
 
-  // Both Gowin scalers accept +interlace or +switch, with optional +odd.
+  // All targets accept +interlace or +switch, with optional +odd.
   integer frame = 0;
   wire    interlace = $test$plusargs("interlace") || ($test$plusargs("switch") && frame >= 2 && frame < 5);
   wire    odd = $test$plusargs("odd");
   localparam FRAMES = 7;
-  wire [ 8:0] last_line = interlace && !field ? 262 : 261;
+  localparam [8:0] LAST_LINE = 261;
   wire [10:0] last_tick = !interlace && field && line == 240 ? 1359 : 1363;
   wire        normal_release = cy == TOP && cx >= LEFT && cx < LEFT + 100;
-  reg         after_long_field = 0;
-  wire        late_release = after_long_field && field && cy == TOP + 1;
   integer pause_cycles = 0, resumes = 0;
   always @(posedge mclk) begin
     if (resetn) begin
@@ -58,7 +67,7 @@ module scaler_video_tb;
         pause_cycles <= pause_cycles + 1;
       end else begin
         if (pause_cycles != 0) begin
-          if (pause_cycles % 2 || !(normal_release || late_release))
+          if (pause_cycles % 2 || !normal_release)
             $fatal(1, "Bad sync release after %0d clocks at (%0d,%0d)", pause_cycles, cx, cy);
           if (resumes != 0) $display("Field %b resumed at (%0d,%0d) after %0d clocks", field, cx, cy, pause_cycles);
           resumes      <= resumes + 1;
@@ -66,10 +75,9 @@ module scaler_video_tb;
         end
         tick <= tick == last_tick ? 0 : tick + 1;
         if (tick == last_tick) begin
-          line <= line == last_line ? 0 : line + 1;
-          if (line == last_line) begin
-            after_long_field <= line == 262;
-            field            <= ~field;
+          line <= line == LAST_LINE ? 0 : line + 1;
+          if (line == LAST_LINE) begin
+            field <= ~field;
           end
         end
       end
@@ -91,11 +99,11 @@ module scaler_video_tb;
     resetn = 1;
     // Start in vertical blanking so the first source lines can be buffered.
     cy     = 749;
-    repeat (12 * 1650) @(negedge pixel);
+    repeat (12 * H_TOTAL) @(negedge pixel);
     for (frame = 0; frame < FRAMES; frame = frame + 1) begin
       for (cy = 0; cy < 750; cy = cy + 1) begin
         y = (cy - TOP) * 224 / HEIGHT;
-        for (cx = 0; cx < 1650; cx = cx + 1) begin
+        for (cx = 0; cx < H_TOTAL; cx = cx + 1) begin
           @(negedge pixel);
           expected = 0;
           if (cx >= LEFT && cx < LEFT + WIDTH && cy >= TOP && cy < TOP + HEIGHT) begin

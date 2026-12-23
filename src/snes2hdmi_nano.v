@@ -6,7 +6,8 @@
 
 module snes2hdmi #(
     parameter SNES_FREQ = 21_484_400,
-    parameter PIXEL_FREQ = 74_250_000
+    parameter PIXEL_FREQ = 74_250_000,
+    parameter H_TOTAL_720P = 1650
 ) (
 	input clk,      // snes clock
 	input resetn,
@@ -76,30 +77,23 @@ module snes2hdmi #(
     // Keep the pause an even number of SNES clocks for PPU SDRAM alignment.
     reg sync_done, pause_sync;
     reg hdmi_first_line, hdmi_first_line_r, hdmi_first_line_rr;
-    reg hdmi_late, hdmi_late_r, hdmi_late_rr;
     always @(posedge clk_pixel) begin
-        // Field 1 can arrive 659 master clocks late after a 263-line field 0.
-        hdmi_late <= pixel_resetn && ((cy == TOP && cx >= LEFT) || cy == TOP + 1);
         hdmi_first_line <= pixel_resetn && cy == TOP && cx >= LEFT && cx < LEFT + 100;
     end
 
     always @(posedge clk) begin
         if (!resetn) begin
-            hdmi_late_r <= 0;
-            hdmi_late_rr <= 0;
             hdmi_first_line_r <= 0;
             hdmi_first_line_rr <= 0;
             pause_snes_for_frame_sync <= 0;
             pause_sync <= 0;
             sync_done <= 0;
         end else begin
-            hdmi_late_r <= hdmi_late;
-            hdmi_late_rr <= hdmi_late_r;
             hdmi_first_line_r <= hdmi_first_line;
             hdmi_first_line_rr <= hdmi_first_line_r;
             if (pause_snes_for_frame_sync) begin
                 pause_sync <= ~pause_sync;
-                if ((ys[8] ? hdmi_late_rr : hdmi_first_line_rr) && pause_sync) begin
+                if (hdmi_first_line_rr && pause_sync) begin
                     pause_snes_for_frame_sync <= 0;
                     sync_done <= 1;
                 end
@@ -219,6 +213,7 @@ module snes2hdmi #(
     logic[2:0] tmds;
 
     hdmi #( .VIDEO_ID_CODE(VIDEOID),
+            .H_TOTAL_720P(H_TOTAL_720P),
             .DVI_OUTPUT(0),
             .VIDEO_REFRESH_RATE(VIDEO_REFRESH),
             .IT_CONTENT(1),

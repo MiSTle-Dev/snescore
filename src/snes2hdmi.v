@@ -5,7 +5,8 @@
 
 module snes2hdmi #(
     parameter SNES_FREQ  = 21_484_400,
-    parameter PIXEL_FREQ = 74_250_000
+    parameter PIXEL_FREQ = 74_250_000,
+    parameter H_TOTAL_720P = 1650
 ) (
 	input clk,      // snes clock
 	input resetn,
@@ -49,7 +50,6 @@ module snes2hdmi #(
 
     localparam FRAMEWIDTH = 1280;       // 720P
     localparam FRAMEHEIGHT = 720;
-    localparam TOTALWIDTH = 1650;
     localparam TOTALHEIGHT = 750;
     localparam SCALE = 5;
     localparam VIDEOID = 4;
@@ -87,7 +87,7 @@ module snes2hdmi #(
 
     // We need to do a bit of synchronization as the SNES and HDMI run on separate clocks and they
     // do not align perfectly.
-    // - Let SNES execute a bit faster (0.5%) than the HDMI stack. This way we always have enough pixels.
+    // - The SNES finishes each field slightly before HDMI so the scaler can pause at frame start.
     // - For each frame, we let the SNES run until the first line is rendered, and written to line buffer.
     //   Then we pause the SNES and wait (through pause_snes_for_frame_sync) for HDMI to catch up.
     // - Once HDMI started the frame, start SNES again.
@@ -95,14 +95,9 @@ module snes2hdmi #(
     reg hdmi_first_line;
     reg pause_sync;     // pause for even number of cycles for PPU sdram access to stay in sync
     reg hdmi_first_line_r, hdmi_first_line_rr;
-    // After 263 lines, field 1 can reach refresh during HDMI line 1.
-    reg hdmi_second_line, hdmi_second_line_r, hdmi_second_line_rr;
-    wire release_window = hdmi_first_line_rr || (ys[8] && hdmi_second_line_rr);
     always @(posedge clk) begin
         hdmi_first_line_r <= hdmi_first_line;
         hdmi_first_line_rr <= hdmi_first_line_r;
-        hdmi_second_line_r <= hdmi_second_line;
-        hdmi_second_line_rr <= hdmi_second_line_r;
         if (pause_snes_for_frame_sync) pause_sync <= ~pause_sync;
         if (~sync_done) begin
             if (~pause_snes_for_frame_sync) begin
@@ -110,7 +105,7 @@ module snes2hdmi #(
                     pause_snes_for_frame_sync <= 1'b1;
                     pause_sync <= 0;
                 end
-            end else if (release_window && pause_sync) begin
+            end else if (hdmi_first_line_rr && pause_sync) begin                 // HDMI frame start, now resume SNES
                 pause_snes_for_frame_sync <= 1'b0;
                 sync_done <= 1'b1;
             end
@@ -119,7 +114,6 @@ module snes2hdmi #(
         if (ys[7:0] == 8'd200) sync_done <= 1'b0;               // reset sync_done for next frame
     end
     always @(posedge clk_pixel) begin
-        hdmi_second_line <= cy == 1;
         if (cy == 0 && cx >= 11'd160)
             hdmi_first_line <= 1;
         else
@@ -283,6 +277,7 @@ module snes2hdmi #(
     logic       tmds_clk;
 
     hdmi #( .VIDEO_ID_CODE(VIDEOID),
+            .H_TOTAL_720P(H_TOTAL_720P),
             .DVI_OUTPUT(0),
             .VIDEO_REFRESH_RATE(VIDEO_REFRESH),
             .IT_CONTENT(1),

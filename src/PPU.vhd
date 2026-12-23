@@ -809,11 +809,8 @@ VRAM_WRB_N <= '1' when ENABLE = '0' else not VRAM2_WRITE;
 process( PAL, BGINTERLACE, FIELD, V_CNT )
 begin
 	if PAL = '0' then
-		if BGINTERLACE = '1' and FIELD = '0' then
-			LAST_LINE <= LINE_NUM_NTSC;
-		else
-			LAST_LINE <= LINE_NUM_NTSC-1;
-		end if;
+		-- Omit the extra interlace blanking line so each NTSC field fits one HDMI frame.
+		LAST_LINE <= LINE_NUM_NTSC-1;
 		LAST_DOT <= DOT_NUM-1;
 	else
 		if BGINTERLACE = '1' and FIELD = '0' then

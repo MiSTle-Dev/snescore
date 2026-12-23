@@ -60,7 +60,8 @@ module hdmi
     // generating a signal from scratch instead of processing an
     // external signal.
     parameter int START_X = 0,
-    parameter int START_Y = 0
+    parameter int START_Y = 0,
+    parameter int H_TOTAL_720P = 1650
 )
 (
     input logic clk_pixel_x5,
@@ -127,7 +128,7 @@ generate
             end
         4:
         begin
-            assign frame_width = 1650;
+            assign frame_width = BIT_WIDTH'(H_TOTAL_720P);
             assign frame_height = 750;
             assign screen_width = 1280;
             assign screen_height = 720;
