@@ -1038,6 +1038,8 @@ begin
 	
 	--Resisters
 	process(CLK, RST_N)
+		variable DST_DATA : std_logic_vector(15 downto 0);
+		variable DST_WR : boolean;
 		variable COND : std_logic;
 	begin
 		if RST_N = '0' then
@@ -1099,36 +1101,38 @@ begin
 				elsif OP.OP = OP_ROMB then
 					ROMBR <= R(to_integer(SREG))(7 downto 0) and x"7F";
 				elsif MC.DREG(1 downto 0) /= "00" then 
-					if MC.FSET = '1' then
-						R(to_integer(DST_REG)) <= ALUR;
-					else
+					-- Select one write value before decoding the destination register.
+					DST_DATA := ALUR;
+					DST_WR := true;
+					if MC.FSET /= '1' then
 						case OP.OP is
-							when OP_LDB | OP_LDW | OP_LM | OP_LMS => 
-								if MC.RAMLD /= "00" then
-									R(to_integer(DST_REG)) <= RAM_LOAD_DATA;
-								end if;
-							when OP_GETB  => 
-								R(to_integer(DST_REG)) <= x"00" & ROMDR;
-							when OP_GETBL => 
-								R(to_integer(DST_REG)) <= R(to_integer(SREG))(15 downto 8) & ROMDR;
-							when OP_GETBH => 
-								R(to_integer(DST_REG)) <= ROMDR & R(to_integer(SREG))(7 downto 0);
-							when OP_GETBS => 
-								R(to_integer(DST_REG)) <= (0 to 7 => ROMDR(7)) & ROMDR;
-							when OP_MOVE => 
-								R(to_integer(DST_REG)) <= R(to_integer(SREG));
-							when OP_IBT => 
-								R(to_integer(DST_REG)) <= (0 to 7 => OPDATA(7)) & OPDATA;
-							when OP_IWT => 
+							when OP_LDB | OP_LDW | OP_LM | OP_LMS =>
+								DST_WR := MC.RAMLD /= "00";
+								DST_DATA := RAM_LOAD_DATA;
+							when OP_GETB =>
+								DST_DATA := x"00" & ROMDR;
+							when OP_GETBL =>
+								DST_DATA := R(to_integer(SREG))(15 downto 8) & ROMDR;
+							when OP_GETBH =>
+								DST_DATA := ROMDR & R(to_integer(SREG))(7 downto 0);
+							when OP_GETBS =>
+								DST_DATA := (0 to 7 => ROMDR(7)) & ROMDR;
+							when OP_MOVE =>
+								DST_DATA := R(to_integer(SREG));
+							when OP_IBT =>
+								DST_DATA := (0 to 7 => OPDATA(7)) & OPDATA;
+							when OP_IWT =>
+								DST_WR := MC.DREG(0) /= '1' and MC.DREG(1) = '1';
+								DST_DATA := OPDATA & REG_LSB;
 								if MC.DREG(0) = '1' then
 									REG_LSB <= OPDATA;
-								elsif MC.DREG(1) = '1' then
-									R(to_integer(DST_REG)) <= OPDATA & REG_LSB;
 								end if;
-							when OP_INC | OP_DEC => 
-								R(to_integer(DST_REG)) <= ALUR;
-							when others => null;	
+							when OP_INC | OP_DEC => null;
+							when others => DST_WR := false;
 						end case;
+					end if;
+					if DST_WR then
+						R(to_integer(DST_REG)) <= DST_DATA;
 					end if;
 				end if;
 			end if;
