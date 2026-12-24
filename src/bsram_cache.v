@@ -57,16 +57,22 @@ module bsram_cache #(parameter SET_BITS = 10) (
     wire hit0 = (|way0_meta[1:0]) && way0_meta[WAY_META_BITS-1:4] == pending_tag;
     wire hit1 = (|way1_meta[1:0]) && way1_meta[WAY_META_BITS-1:4] == pending_tag;
 
-    wire selected_way = hit0 ? 1'b0 : hit1 ? 1'b1 :
-                        !(|way0_meta[1:0]) ? 1'b0 :
-                        !(|way1_meta[1:0]) ? 1'b1 : meta_q[META_BITS-1];
+    // Decide hits and read data without waiting for victim selection.
+    wire valid0 = block ? way0_meta[1] : way0_meta[0];
+    wire valid1 = block ? way1_meta[1] : way1_meta[0];
+    wire lookup_hit = (hit0 && (pending_we || valid0)) ||
+                      (!hit0 && hit1 && (pending_we || valid1));
+    wire [7:0] byte0 = block ? data0_q[15:8] : data0_q[7:0];
+    wire [7:0] byte1 = block ? data1_q[15:8] : data1_q[7:0];
+
+    // Hold the lookup decision through fill, allocation and writeback.
+    reg selected_way, tag_match, respond_hit;
 
     wire [WAY_META_BITS-1:0] selected_meta = selected_way ? way1_meta : way0_meta;
     wire [15:0] data_q = selected_way ? data1_q : data0_q;
     wire [TAG_BITS-1:0] tag = selected_meta[WAY_META_BITS-1:4];
     wire [1:0] dirty = selected_meta[3:2];
     wire [1:0] valid = selected_meta[1:0];
-    wire tag_match = hit0 || hit1;
 
     reg [SET_BITS-1:0] index;
     reg [7:0] front_dout_reg;
@@ -111,7 +117,8 @@ module bsram_cache #(parameter SET_BITS = 10) (
                     meta_din = 0;
                 end
                 IDLE: ;
-                LOOKUP: if (!pending_inhibit[1] && tag_match && (pending_we || (block ? valid[1] : valid[0]))) begin
+                // Fills and bypasses also reach RESPOND, but only hits write here.
+                RESPOND: if (respond_hit) begin
                     meta_we = 1;
                     if (pending_we) begin
                         data_we = 1;
@@ -185,8 +192,12 @@ module bsram_cache #(parameter SET_BITS = 10) (
             pending_we <= 0;
             pending_inhibit <= 0;
             clear_index <= 0;
+            selected_way <= 0;
+            tag_match <= 0;
+            respond_hit <= 0;
             state <= CLEAR;
         end else begin
+            respond_hit <= 0;
             if (clear) clear_pending <= 1;
             // Acceptance does not imply completion. Cache hits may proceed while
             // a writeback is outstanding. Payload may change after ack, but a new
@@ -231,10 +242,14 @@ module bsram_cache #(parameter SET_BITS = 10) (
                             state <= WAIT_FILL;
                         end
                     end else begin
-                        if (tag_match && (pending_we || (block ? valid[1] : valid[0]))) begin
-                            if (!pending_we) begin
-                                front_dout_reg <= block ? data_q[15:8] : data_q[7:0];
-                            end
+                        tag_match <= hit0 || hit1;
+                        selected_way <= hit0 ? 1'b0 : hit1 ? 1'b1 :
+                                        !(|way0_meta[1:0]) ? 1'b0 :
+                                        !(|way1_meta[1:0]) ? 1'b1 : meta_q[META_BITS-1];
+                        if (lookup_hit) begin
+                            respond_hit <= 1;
+                            if (!pending_we)
+                                front_dout_reg <= hit0 ? byte0 : byte1;
                             state <= RESPOND;
                         end else if (pending_we) begin
                             state <= ALLOCATE;
