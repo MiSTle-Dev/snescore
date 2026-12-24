@@ -295,21 +295,95 @@ BLOCK PATH FROM CELL "*smc/rom_mask*" ;
 BLOCK PATH FROM CELL "*smc/rom_size*" ;
 BLOCK PATH FROM CELL "*smc/rom_type*" ;
 
-BLOCK PATH TO CELL "*packet_picker/audio_clock_regeneration_packet/clk_audio_counter_wrap_synchronizer_chain*" ;
-BLOCK PATH FROM CELL "*packet_picker/audio_sample_word_transfer*" ;
+# Treat the fractional 48 kHz accumulator clock as asynchronous for timing.
+# Samples change one pixel tick after each audio edge. The return transfer
+# and audio clock regeneration counter use toggle synchronizers.
+FREQUENCY NET "s2h/clk_audio_3" 0.048 MHz ;
+BLOCK PATH FROM CLKNET "hclk" TO CLKNET "s2h/clk_audio_3" ;
+BLOCK PATH FROM CLKNET "s2h/clk_audio_3" TO CLKNET "hclk" ;
 
 MULTICYCLE FROM CELL "s2h/hdmi/tmds_gen*.tmds_channel/*" TO CELL "s2h/hdmi/serializer/g_ser*.shift*" 2X ;
 BLOCK PATH TO CELL "s2h/hdmi/serializer/pixel_toggle_sync[0]" ;
 
-MULTICYCLE FROM CELL "main/SNES/CPU/P65C816/MCode/*" TO CELL "main/SNES/CPU/P65C816/*" 2X;
-MULTICYCLE FROM ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_0" PIN "*" TO CELL "main/SNES/CPU/P65C816/*" 2X;
-MULTICYCLE FROM ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_1" PIN "*" TO CELL "main/SNES/CPU/P65C816/*" 2X;
-MULTICYCLE FROM ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_2" PIN "*" TO CELL "main/SNES/CPU/P65C816/*" 2X;
-MULTICYCLE FROM ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_3" PIN "*" TO CELL "main/SNES/CPU/P65C816/*" 2X;
-MULTICYCLE FROM ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_4" PIN "*" TO CELL "main/SNES/CPU/P65C816/*" 2X;
-MULTICYCLE FROM ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_5" PIN "*" TO CELL "main/SNES/CPU/P65C816/*" 2X;
+# DMA is outside P65C816. Only these enabled DMA-to-CPU data paths get 2X.
+DEFINE CELL GROUP "dma_data"
+    "main/SNES/CPU/HDMA_CH_WORK[*]"
+    "main/SNES/CPU/MDMAEN[*]"
+    "main/SNES/CPU/A1T[*][*]"
+    "main/SNES/CPU/A2A[*][*]"
+    "main/SNES/CPU/DAS[*][*]"
+    "main/SNES/CPU/HDMA_RUN"
+    "main/SNES/CPU/DMA_RUN"
+    "main/SNES/CPU/HDS[*]"
+    "main/SNES/CPU/DS[*]";
+MULTICYCLE FROM GROUP "dma_data" TO CELL "main/SNES/CPU/P65C816/P[*]" 2X;
+MULTICYCLE FROM GROUP "dma_data" TO CELL "main/SNES/CPU/P65C816/AddrGen/PCr[*]" 2X;
+MULTICYCLE FROM GROUP "dma_data" TO CELL "main/SNES/CPU/P65C816/A[*]" 2X;
+MULTICYCLE FROM GROUP "dma_data" TO CELL "main/SNES/CPU/P65C816/T[*]" 2X;
+MULTICYCLE FROM GROUP "dma_data" TO CELL "main/SNES/CPU/P65C816/X[*]" 2X;
+MULTICYCLE FROM GROUP "dma_data" TO CELL "main/SNES/CPU/P65C816/Y[*]" 2X;
 
-# for some reason routing hangs when uncommented
+# IcePi P65C816 internal paths default to 2X. Keep the 1X overrides last.
+# XCE now requires EN. Keep ready, interrupt and execution control at 1X.
+DEFINE CELL GROUP "cpu_single"
+    "main/SNES/CPU/P65C816/RDY_IN_DELAYED"
+    "main/SNES/CPU/P65C816/OLD_NMI_N"
+    "main/SNES/CPU/P65C816/NMI_SYNC"
+    "main/SNES/CPU/P65C816/WAIExec"
+    "main/SNES/CPU/P65C816/STPExec";
+
+# The mapped microcode RAMs need explicit ASIC pin constraints.
+DEFINE ASIC GROUP "cpu_rom"
+    ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_0" PIN "*"
+    ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_1" PIN "*"
+    ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_2" PIN "*"
+    ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_3" PIN "*"
+    ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_4" PIN "*"
+    ASIC "main/SNES/CPU/P65C816/MCode/m_tab_m_tab_0_5" PIN "*";
+
+MULTICYCLE FROM GROUP "cpu_rom" TO CELL "main/SNES/CPU/P65C816/*" 2X;
+MULTICYCLE FROM CELL "main/SNES/CPU/P65C816/*" TO CELL "main/SNES/CPU/P65C816/*" 2X;
+MULTICYCLE FROM GROUP "cpu_single" TO CELL "main/SNES/CPU/P65C816/*" 1X;
+MULTICYCLE FROM CELL "main/SNES/CPU/P65C816/*" TO GROUP "cpu_single" 1X;
+MULTICYCLE FROM GROUP "cpu_rom" TO GROUP "cpu_single" 1X;
+
+# Only WRITEBACK uses the victim in the SDRAM payload, after LOOKUP
+# and ALLOCATE. Keep the hit, bypass and RAM retention paths single-cycle.
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_0" PIN "*" TO CELL "bsram_cache_inst/sd_din[*]" 2X;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "*" TO CELL "bsram_cache_inst/sd_din[*]" 2X;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_0" PIN "*" TO CELL "bsram_cache_inst/sd_ds[*]" 2X;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "*" TO CELL "bsram_cache_inst/sd_ds[*]" 2X;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_0" PIN "*" TO CELL "bsram_cache_inst/sd_addr_1[*]" 2X;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "*" TO CELL "bsram_cache_inst/sd_addr_1[*]" 2X;
+
+# Check these physical RAM pin assignments after synthesis. Keep tag and
+# valid comparisons, RAM retention and hit data at 1X.
+# meta_o[26] is the LRU bit. Hits override it and misses first use the
+# victim in ALLOCATE or WAIT_FILL, at least two fclk edges after acceptance.
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DOA8" TO ASIC "bsram_cache_inst/meta_meta_0_0" PIN "DIB*" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DOA8" TO ASIC "bsram_cache_inst/meta_meta_0_0" PIN "WEB" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DOA8" TO ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DIB*" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DOA8" TO ASIC "bsram_cache_inst/meta_meta_0_1" PIN "WEB" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DOA8" TO ASIC "bsram_cache_inst/data0_data0_0_0" PIN "DIB*" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DOA8" TO ASIC "bsram_cache_inst/data0_data0_0_0" PIN "WEB" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DOA8" TO ASIC "bsram_cache_inst/data1_data1_0_0" PIN "DIB*" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DOA8" TO ASIC "bsram_cache_inst/data1_data1_0_0" PIN "WEB" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DOA8" TO CELL "bsram_cache_inst/front_dout_reg[*]" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DOA8" TO CELL "bsram_cache_inst/state[*]" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_1" PIN "DOA8" TO CELL "bsram_cache_inst/sd_req" 2X ;
+
+# meta_o[3] is way 0's upper dirty bit. It affects write enables and state
+# only after LOOKUP. Keep the metadata DIB path at 1X for hit updates.
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_0" PIN "DOA3" TO ASIC "bsram_cache_inst/meta_meta_0_0" PIN "WEB" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_0" PIN "DOA3" TO ASIC "bsram_cache_inst/meta_meta_0_1" PIN "WEB" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_0" PIN "DOA3" TO ASIC "bsram_cache_inst/data0_data0_0_0" PIN "WEB" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_0" PIN "DOA3" TO ASIC "bsram_cache_inst/data1_data1_0_0" PIN "WEB" 2X ;
+MULTICYCLE FROM ASIC "bsram_cache_inst/meta_meta_0_0" PIN "DOA3" TO CELL "bsram_cache_inst/state[*]" 2X ;
+
+# SDRAM samples on the forwarded rising edge, half an fclk cycle after launch.
+# CKE is tied high in sdram_cl2_3ch.v and has no clocked output path.
+# Diamond 3.14 stalls after router resource preassignment with these enabled.
+# Check them separately in TRACE against the routed design.
 # CLOCK_TO_OUT PORT "O_sdram_cs_n*" OUTPUT_DELAY 1.5 ns MIN 0.8 ns CLKNET "fclk" CLKOUT PORT "O_sdram_clk" CLK_OFFSET 0.5 X ;
 # CLOCK_TO_OUT PORT "O_sdram_addr*" OUTPUT_DELAY 1.5 ns MIN 0.8 ns CLKNET "fclk" CLKOUT PORT "O_sdram_clk" CLK_OFFSET 0.5 X ;
 # CLOCK_TO_OUT PORT "IO_sdram_dq*" OUTPUT_DELAY 1.5 ns MIN 0.8 ns CLKNET "fclk" CLKOUT PORT "O_sdram_clk" CLK_OFFSET 0.5 X ;

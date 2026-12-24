@@ -267,94 +267,97 @@ begin
 			SP <= x"0100";
 			oldXF <= '1';
 		elsif rising_edge(CLK) then
-			if (IR = x"FB" and P(0) = '1' and MC.LOAD_P = "101") then
-				X(15 downto 8) <= x"00";
-				Y(15 downto 8) <= x"00";
-				SP(15 downto 8) <= x"01";
-				oldXF <= '1';
-			elsif EN = '1' then
-				if MC.LOAD_AXY = "110" then 
-					if MC.BYTE_SEL(1) = '1' and XF = '0' and EF = '0' then
-						X(15 downto 8) <= AluR(15 downto 8);
-						X(7 downto 0) <= AluR(7 downto 0);
-					elsif MC.BYTE_SEL(0) = '1' and (XF = '1' or EF = '1') then
-						X(7 downto 0) <= AluR(7 downto 0);
-						X(15 downto 8) <= x"00";
-					end if;
-				end if;
-				if MC.LOAD_AXY = "101" then 
-					if IR = x"EB" then	--XBA
-						A(15 downto 8) <= A(7 downto 0);
-						A(7 downto 0) <= A(15 downto 8);
-					elsif (MC.BYTE_SEL(1) = '1' and MF = '0' and EF = '0') or
-						(MC.BYTE_SEL(1) = '1' and w16 = '1') then
-						A(15 downto 8) <= AluR(15 downto 8);
-						A(7 downto 0) <= AluR(7 downto 0);
-					elsif MC.BYTE_SEL(0) = '1' and (MF = '1' or EF = '1') then
-						A(7 downto 0) <= AluR(7 downto 0);
-					end if;
-				end if;
-				if MC.LOAD_AXY = "111" then 
-					if MC.BYTE_SEL(1) = '1' and XF = '0' and EF = '0'  then
-						Y(15 downto 8) <= AluR(15 downto 8);
-						Y(7 downto 0) <= AluR(7 downto 0);
-					elsif MC.BYTE_SEL(0) = '1' and (XF = '1' or EF = '1') then
-						Y(7 downto 0) <= AluR(7 downto 0);
-						Y(15 downto 8) <= x"00";
-					end if;
-				end if; 
-				
-				oldXF <= XF;
-				if XF = '1' and oldXF = '0' and EF = '0' then
+			if EN = '1' then
+				-- Commit the XCE register changes together with the emulation flag.
+				if (IR = x"FB" and P(0) = '1' and MC.LOAD_P = "101") then
 					X(15 downto 8) <= x"00";
 					Y(15 downto 8) <= x"00";
-				end if;
-				
-				case MC.LOAD_SP is
-					when "000" => null;
-					when "001"=> 
-						if EF = '0' then
-							SP <= std_logic_vector(unsigned(SP) + 1);
-						else
-							SP(15 downto 8) <= x"01";
-							SP(7 downto 0) <= std_logic_vector(unsigned(SP(7 downto 0)) + 1);
+					SP(15 downto 8) <= x"01";
+					oldXF <= '1';
+				else
+					if MC.LOAD_AXY = "110" then
+						if MC.BYTE_SEL(1) = '1' and XF = '0' and EF = '0' then
+							X(15 downto 8) <= AluR(15 downto 8);
+							X(7 downto 0) <= AluR(7 downto 0);
+						elsif MC.BYTE_SEL(0) = '1' and (XF = '1' or EF = '1') then
+							X(7 downto 0) <= AluR(7 downto 0);
+							X(15 downto 8) <= x"00";
 						end if;
-					when "010" => 
-						if MC.BYTE_SEL(1) = '0' and w16 = '1' then
+					end if;
+					if MC.LOAD_AXY = "101" then
+						if IR = x"EB" then	--XBA
+							A(15 downto 8) <= A(7 downto 0);
+							A(7 downto 0) <= A(15 downto 8);
+						elsif (MC.BYTE_SEL(1) = '1' and MF = '0' and EF = '0') or
+							(MC.BYTE_SEL(1) = '1' and w16 = '1') then
+							A(15 downto 8) <= AluR(15 downto 8);
+							A(7 downto 0) <= AluR(7 downto 0);
+						elsif MC.BYTE_SEL(0) = '1' and (MF = '1' or EF = '1') then
+							A(7 downto 0) <= AluR(7 downto 0);
+						end if;
+					end if;
+					if MC.LOAD_AXY = "111" then
+						if MC.BYTE_SEL(1) = '1' and XF = '0' and EF = '0'  then
+							Y(15 downto 8) <= AluR(15 downto 8);
+							Y(7 downto 0) <= AluR(7 downto 0);
+						elsif MC.BYTE_SEL(0) = '1' and (XF = '1' or EF = '1') then
+							Y(7 downto 0) <= AluR(7 downto 0);
+							Y(15 downto 8) <= x"00";
+						end if;
+					end if;
+
+					oldXF <= XF;
+					if XF = '1' and oldXF = '0' and EF = '0' then
+						X(15 downto 8) <= x"00";
+						Y(15 downto 8) <= x"00";
+					end if;
+
+					case MC.LOAD_SP is
+						when "000" => null;
+						when "001"=>
 							if EF = '0' then
 								SP <= std_logic_vector(unsigned(SP) + 1);
 							else
 								SP(15 downto 8) <= x"01";
 								SP(7 downto 0) <= std_logic_vector(unsigned(SP(7 downto 0)) + 1);
 							end if;
-						end if;
-					when "011" => 
-						if EF = '0' then
+						when "010" =>
+							if MC.BYTE_SEL(1) = '0' and w16 = '1' then
+								if EF = '0' then
+									SP <= std_logic_vector(unsigned(SP) + 1);
+								else
+									SP(15 downto 8) <= x"01";
+									SP(7 downto 0) <= std_logic_vector(unsigned(SP(7 downto 0)) + 1);
+								end if;
+							end if;
+						when "011" =>
+							if EF = '0' then
+								SP <= std_logic_vector(unsigned(SP) - 1);
+							else
+								SP(15 downto 8) <= x"01";
+								SP(7 downto 0) <= std_logic_vector(unsigned(SP(7 downto 0)) - 1);
+							end if;
+						when "100" =>
+							if EF = '0' then
+								SP <= A;
+							else
+								SP(15 downto 8) <= x"01";
+								SP(7 downto 0) <= A(7 downto 0);
+							end if;
+						when "101" =>
+							if EF = '0' then
+								SP <= X;
+							else
+								SP(15 downto 8) <= x"01";
+								SP(7 downto 0) <= X(7 downto 0);
+							end if;
+						when "110"=>
+							SP <= std_logic_vector(unsigned(SP) + 1);
+						when "111" =>
 							SP <= std_logic_vector(unsigned(SP) - 1);
-						else
-							SP(15 downto 8) <= x"01";
-							SP(7 downto 0) <= std_logic_vector(unsigned(SP(7 downto 0)) - 1);
-						end if;
-					when "100" => 
-						if EF = '0' then
-							SP <= A;
-						else
-							SP(15 downto 8) <= x"01";
-							SP(7 downto 0) <= A(7 downto 0);
-						end if;
-					when "101" => 
-						if EF = '0' then
-							SP <= X;
-						else
-							SP(15 downto 8) <= x"01";
-							SP(7 downto 0) <= X(7 downto 0);
-						end if;
-					when "110"=> 
-						SP <= std_logic_vector(unsigned(SP) + 1);
-					when "111" => 
-						SP <= std_logic_vector(unsigned(SP) - 1);
-					when others => null;
-				end case;
+						when others => null;
+					end case;
+				end if;
 			end if; 
 		end if;
 	end process;
