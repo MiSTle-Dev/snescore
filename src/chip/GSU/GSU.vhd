@@ -1169,7 +1169,11 @@ begin
 		PLOT_EXEC <= '0';
 		if POR_TRANS = '1' then
 			PLOT_EXEC <= '1';
-		elsif SCMR_MD /= "11" or POR_FH = '1' then
+		elsif SCMR_MD = "00" then
+			if COLR(1 downto 0) /= "00" then
+				PLOT_EXEC <= '1';
+			end if;
+		elsif SCMR_MD = "01" or POR_FH = '1' then
 			if COLR(3 downto 0) /= "0000" then
 				PLOT_EXEC <= '1';
 			end if;
