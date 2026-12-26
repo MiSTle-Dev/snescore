@@ -392,6 +392,7 @@ wire  [7:0] ARAM_D;
 wire        GSU_ACTIVE;
 wire        GSU_RAM_ACCESS;
 wire        GSU_ROM_ACCESS;
+wire        gsu_turbo;
 
 wire BLEND = 1'b0;
 wire PAL   = 1'b0; // we do support NTSC only
@@ -611,7 +612,7 @@ main #(
 
     .TURBO(1'b0), .DSP_FREQ(1'b0),
 
-    .GSU_TURBO(1'b0), .GSU_FASTROM(1'b1), .SUFAMI_SWAP(1'b0), .CC_DIP(8'd0),
+    .GSU_TURBO(gsu_turbo), .GSU_FASTROM(1'b1), .SUFAMI_SWAP(1'b0), .CC_DIP(8'd0),
 
     .MSU_TRACK_MOUNTING(1'b0), .MSU_TRACK_MISSING(1'b0), .MSU_AUDIO_STOP(1'b0),
     .MSU_AUDIO_SECTOR(22'd0), .MSU_AUDIO_LOOP_INDEX(32'd0),
@@ -1218,6 +1219,7 @@ companion companion
 
     // values set via OSD/config file
     .system_reset(osd_reset),
+    .gsu_turbo(gsu_turbo),
 
     // wire up two joysticks/gamepads
     .joy1_btns(joy1_btns),
@@ -1336,6 +1338,8 @@ snes2hdmi #(.SNES_FREQ(SNES_FREQ), .PIXEL_FREQ(PIXEL_FREQ), .H_TOTAL_720P(H_TOTA
 
 `ifdef MCU_BL616
 
+assign gsu_turbo = 1'b0;
+
 iosys_bl616 #(.CORE_ID(CORE_ID), .FREQ(SNES_FREQ)) iosys (
     .clk(mclk), .hclk(hclk), .resetn(iosys_resetn),
     .overlay(overlay), .overlay_x(overlay_x), .overlay_y(overlay_y),
@@ -1359,6 +1363,7 @@ USRMCLK usrmclk (
 `ifdef MCU_SERV
 iosys_serv
 `else
+assign gsu_turbo = 1'b0;
 iosys_picorv32
 `endif
     #(
@@ -1374,6 +1379,9 @@ iosys_picorv32
 
     .joy1(joy1_mapped), .joy2(joy2_mapped),
 
+`ifdef MCU_SERV
+    .gsu_turbo(gsu_turbo),
+`endif
     .rom_loading(loading), .rom_do(loader_do), .rom_do_valid(loader_do_valid), .rom_do_ready(loader_do_ready),
 
     .rv_valid(rv_valid), .rv_ready(rv_ready), .rv_addr(rv_addr),
@@ -1478,6 +1486,8 @@ end
 `endif      // MCU_BL616
 
 `else       // VERILATOR
+
+assign gsu_turbo = 1'b0;
 
 `ifdef MISTLE
 companion companion

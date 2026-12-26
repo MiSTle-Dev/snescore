@@ -4,6 +4,8 @@
     generic system control interface from/via the MCU
 */
 
+`include "config.vh"
+
 module sysctrl (
   input		    clk,
   input		    reset,
@@ -18,7 +20,8 @@ module sysctrl (
   input [7:0]	    int_in,
   output reg [7:0]  int_ack,
 
-  output 	    system_reset,
+  output wire       system_reset,
+  output reg        gsu_turbo,
   output reg	    system_buttons_order,
 		
   input [1:0]	    buttons, // S0 and S1 buttons on Tang Nano 20k
@@ -53,11 +56,14 @@ assign system_reset = main_reset;
 reg [9:0] menu_rom_addr;
 reg [7:0] menu_rom_data;
 
-// gzip snes.xml
-// xxd -c1 -p snes.xml.gz > snes_xml.hex
+// Regenerate both menu ROMs with python3 src/mistle/make_menu.py.
 reg [7:0] snes_xml[1024];
+`ifdef CHIP_GSU
 `ifdef LATTICE
-initial $readmemh("../mistle/snes_xml.hex", snes_xml);
+initial $readmemh("../mistle/snes_gsu_xml.hex", snes_xml);
+`else
+initial $readmemh("snes_gsu_xml.hex", snes_xml);
+`endif
 `else
 initial $readmemh("snes_xml.hex", snes_xml);
 `endif
@@ -71,6 +77,7 @@ always @(posedge clk) begin
       color <= 24'h000000;  // color black -> rgb led off
 
       main_reset <= 1'b1;
+      gsu_turbo <= 1'b0;
       system_buttons_order <= 1'b1;   // default YX/BA
 
       buttons_irq_enable <= 1'b1;  // allow buttons irq
@@ -141,6 +148,9 @@ always @(posedge clk) begin
                    // Value "R": reset(1) or run(0)
                    if(id == "R") main_reset <= data_in[0];
                    if(id == "S") system_buttons_order <= data_in[0];
+`ifdef CHIP_GSU
+                   if(id == "T") gsu_turbo <= data_in[0];
+`endif
                 end
             end
 

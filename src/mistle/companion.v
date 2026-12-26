@@ -58,7 +58,8 @@ module companion (
     output [11:0] joy1_btns,
     output [11:0] joy2_btns,
 
-    output	  system_reset,
+    output wire   system_reset,
+    output wire   gsu_turbo,
 `endif
 
     // rom loader interface
@@ -199,6 +200,7 @@ sysctrl sysctrl (
 
         // values controlled by the OSD
         .system_reset(system_reset),
+        .gsu_turbo(gsu_turbo),
 	.system_buttons_order(system_buttons_order),
 
         .int_out_n(mcu_intn),

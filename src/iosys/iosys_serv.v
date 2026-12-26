@@ -37,6 +37,7 @@ module iosys_serv #(
 
     // ROM loading interface
     output reg rom_loading,         // 0-to-1 loading starts, 1-to-0 loading is finished
+    output reg gsu_turbo,           // Super FX speed override for the loaded game
     output [7:0] rom_do,            // first 64 bytes are snes header + 32 bytes after snes header
     output reg rom_do_valid,        // strobe for rom_do
     input  wire rom_do_ready,       // ready for rom_do
@@ -175,7 +176,7 @@ wire        simplespimaster_reg_word_sel = ext_valid && (ext_addr == 8'h24);
 wire [31:0] simplespimaster_reg_do;
 wire        simplespimaster_reg_wait;
 
-wire        romload_reg_ctrl_sel = ext_valid && (ext_addr == 8'h30);       // write 1 to start loading, 0 to finish loading
+wire        romload_reg_ctrl_sel = ext_valid && (ext_addr == 8'h30);
 wire        romload_stream_sel;
 wire        romload_reg_data_sel = ext_valid && (ext_addr == 8'h34);       // write once to load 4 bytes
 reg         romload_reg_data_ready;
@@ -378,7 +379,7 @@ simplespimaster simplespi (
     .reg_wait(simplespimaster_reg_wait)
 );
 
-// ROM loading I/O @ 0x02000_0030
+// ROM loading I/O @ 0x4000_0030
 wire romload_req = romload_stream_sel || romload_reg_data_sel;
 
 reg  romload_seen;
@@ -430,13 +431,14 @@ always @(posedge clk, negedge resetn) begin
     end
 end
 
-// ROM loader control register
+// Bit 0 holds the SNES in reset while loading. Bit 1 controls GSU Turbo live.
 always @(posedge clk, negedge resetn) begin
     if (~resetn) begin
         rom_loading <= 1'b0;
-    end else begin
-        if (romload_reg_ctrl_sel && ext_wstrb[0])
-            rom_loading <= ext_wdata[0];
+        gsu_turbo <= 1'b0;
+    end else if (romload_reg_ctrl_sel && ext_wstrb[0]) begin
+        rom_loading <= ext_wdata[0];
+        gsu_turbo <= ext_wdata[1];
     end
 end
 

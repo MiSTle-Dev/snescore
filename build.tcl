@@ -76,7 +76,7 @@ if {$dev eq "nano20k"} {
     add_file -type verilog "src/mistle_gw5a_25/sector_dpram.v"
     add_file -type verilog "src/mistle/sd_rw.v"
     add_file -type verilog "src/mistle/sdcmd_ctrl.v"
-    add_file "src/mistle/snes_xml.hex"
+    add_file "src/mistle/snes_gsu_xml.hex"
     set_option -output_base_name snestang_${dev}
 } elseif {$dev eq "mistle_nano20k"} {
     set_device GW2AR-LV18QN88C8/I7 -device_version C

@@ -14,6 +14,8 @@ The MiSTle GW5A-25K (`mistle_gw5a_25`) supports all DSP variants and the GSU (Su
 
 The Tang Nano 20k supports only DSP1 due to FPGA space constraints, covering most DSP-based games, including Super Mario Kart. It does not support GSU (Super FX) games.
 
+On MiSTle GW5A-25K, IcePi Zero and IcePi Zero XL, **Settings → GSU Turbo** changes Super FX speed while the game is running. It defaults to **Off**. Choose **Save settings** to keep the selection in `snes.ini`.
+
 ### Optional startup splash
 
 Copy [`contrib/splash.sfc`](contrib/splash.sfc) to the microSD card root. Create or edit `snes.ini` there and set the cartridge entry to
