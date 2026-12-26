@@ -335,15 +335,15 @@ end
 // Channel 0. Only use otherwise idle frames for paired writes. Yield to
 // requested refresh unless the queue is full. VRAM can block refresh for
 // several frames and the DSP cannot wait for space in the queue.
-// Default to the ARAM address to keep write eligibility off the address mux.
+// Default to the ARAM payload to keep write eligibility off the address and data muxes.
 // ARAM_A keeps bit 22 low for CH1 bank selection when CH0 is idle.
 always @(*) begin
     next_port[0] = PORT_NONE;
     next_addr[0] = {ARAM_A, mirror_addr};
     next_we[0] = 0;
     next_oe[0] = 0;
-    next_ds[0] = 0;
-    next_din[0] = 0;
+    next_ds[0] = mirror_ds;
+    next_din[0] = mirror_data;
     if (wram_req ^ wram_req_ack) begin
         next_port[0] = PORT_WRAM;
         next_addr[0] = {6'b01_1111, wram_addr[16:1], 1'b0};
@@ -368,15 +368,13 @@ always @(*) begin
         next_oe[0] = ~bsram_we;
     end else if (aram_slot0_valid && !aram_read && (!need_refresh || aram_slot1_valid)) begin
         next_port[0] = PORT_ARAM_WRITE;
-        next_din[0] = mirror_data;
-        next_ds[0] = mirror_ds;
         next_we[0] = 1;
     end
 end
 
 // Use the actual cycle-0 reservation for bank selection and RV exclusion.
 // Bank 2 is the default unless CH0 reserved the relocated ROM region.
-// Select the RV address by default, even when no command is issued.
+// Select the RV payload by default, even when no command is issued.
 always @(*) begin
     next_port[1] = PORT_NONE;
     if (rv_addr[22:20] == 3'b111)
@@ -385,8 +383,8 @@ always @(*) begin
         next_addr[1] = {3'b10_1, rv_addr[19:1], 1'b0};
     next_we[1] = 0;
     next_oe[1] = 0;
-    next_ds[1] = 0;
-    next_din[1] = 0;
+    next_ds[1] = rv_ds;
+    next_din[1] = rv_din;
     if (paired_write) begin
         next_port[1] = PORT_ARAM_WRITE;
         next_addr[1] = {ARAM_B, mirror_addr};
@@ -399,8 +397,6 @@ always @(*) begin
         next_oe[1] = 1;
     end else if (ch0_idle && !need_refresh && (rv_req ^ rv_req_ack)) begin
         next_port[1] = PORT_RV;
-        next_din[1] = rv_din;
-        next_ds[1] = rv_ds;
         next_we[1] = rv_we;
         next_oe[1] = ~rv_we;
     end
@@ -409,33 +405,27 @@ end
 // VRAM: bank 3
 always @(*) begin
     next_port[2] = PORT_NONE;
-    next_addr[2] = 0;
+    next_addr[2] = {7'b11_11111, vram1_addr, 1'b0};
     next_we[2] = 0;
     next_oe[2] = 0;
-    next_din[2] = 0;
-    next_ds[2] = 0;
+    next_din[2] = {vram2_din, vram1_din};
+    next_ds[2] = 2'b11;
     if ((vram1_req ^ vram1_ack) && (vram2_req ^ vram2_ack) && (vram1_addr == vram2_addr) && (vram1_we == vram2_we))
     begin
         // 16 bit VRAM access
         next_port[2] = PORT_VRAM;
-        next_addr[2] = {7'b11_11111, vram1_addr, 1'b0};
         next_we[2] = vram1_we;
         next_oe[2] = ~vram1_we;
-        next_din[2] = { vram2_din, vram1_din };
-        next_ds[2] = 2'b11;
     end else if (vram1_req ^ vram1_ack) begin
         next_port[2] = PORT_VRAM1;
-        next_addr[2] = {7'b11_11111, vram1_addr, 1'b0};
         next_we[2] = vram1_we;
         next_oe[2] = ~vram1_we;
-        next_din[2] = { vram1_din, vram1_din };
         next_ds[2] = 2'b01;
     end else if (vram2_req ^ vram2_ack) begin
         next_port[2] = PORT_VRAM2;
         next_addr[2] = {7'b11_11111, vram2_addr, 1'b0};
         next_we[2] = vram2_we;
         next_oe[2] = ~vram2_we;
-        next_din[2] = { vram2_din, vram2_din };
         next_ds[2] = 2'b10;
     end
 end
@@ -729,7 +719,7 @@ always @(posedge clk, negedge resetn) begin
                 case (port[2])
                 PORT_VRAM: { vram2_dout, vram1_dout } <= din_latch[2];
                 PORT_VRAM1: vram1_dout <= din_latch[2][7:0];
-                PORT_VRAM2: vram2_dout <= din_latch[2][7:0];
+                PORT_VRAM2: vram2_dout <= din_latch[2][15:8];
                 default: ;
                 endcase
             end

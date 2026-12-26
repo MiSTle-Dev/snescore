@@ -278,16 +278,15 @@ wire gsu_rom_stall = gsu_stall || (bsram_pending && !bsram_gsu);
 // Priority: WRAM, SNES ROM, SNES BSRAM, GSU ROM, GSU BSRAM, RV.
 always @(*) begin
     next_port[0] = PORT_NONE;
-    next_addr[0] = 0;
-    next_we[0] = 0;
-    next_oe[0] = 0;
-    next_ds[0] = 0;
-    next_din[0] = 0;
+    next_we[0]   = 1'b0;
+    next_oe[0]   = 1'b0;
+    // Predecode RV values to avoid adding additional mux when channel is idle
+    next_addr[0] = { 2'b01, 2'b01, rv_addr[20:1], 1'b0 }; // RV window starts at bank 1 offset 0x200000
+    next_din[0] = rv_din;
+    next_ds[0] = rv_ds;
     if (wram_pending) begin
         next_port[0] = PORT_WRAM;
         next_din[0]  = { wram_din, wram_din };
-        next_we[0]   = wram_we;
-        next_oe[0]   = ~wram_we;
         next_ds[0]   = {wram_addr[0], ~wram_addr[0]};
 `ifdef SDRAM_16M
         // Remap logical WRAM at 0x7E0000-0x7FFFFF to the final
@@ -296,6 +295,8 @@ always @(*) begin
 `else
         next_addr[0] = { 2'b00, 6'b111111, wram_addr[16:1], 1'b0 };
 `endif
+        next_we[0]   = wram_we;
+        next_oe[0]   = ~wram_we;
     end else if (rom_pending && (!rom_gsu || !gsu_rom_stall)) begin
         next_port[0] = PORT_ROM;
         next_din[0]  = rom_din;
@@ -324,63 +325,53 @@ always @(*) begin
         /* no-op */
     end else if (rv_pending) begin
         next_port[0] = PORT_RV;
-        next_addr[0] = { 2'b01, 2'b01, rv_addr[20:1], 1'b0 }; // RV window starts at bank 1 offset 0x200000
         next_we[0] = rv_we;
         next_oe[0] = ~rv_we;
-        next_din[0] = rv_din;
-        next_ds[0] = rv_ds;
     end
 end
 
 // ARAM: bank 2
 always @(*) begin
     next_port[1] = PORT_NONE;
-    next_addr[1] = 0;
-    next_we[1] = 0;
-    next_oe[1] = 0;
-    next_ds[1] = 0;
-    next_din[1] = 0;
+    next_we[1]   = 1'b0;
+    next_oe[1]   = 1'b0;
+    // Predecode ARAM values to avoid adding additional mux when channel is idle
+    next_addr[1] = { 2'b10, 7'b1111000, aram_addr };   // ARAM at bank 2 offset 0x780000 (0x380000 with 4K rows)
+    next_din[1]  = {aram_din, aram_din};
+    next_ds[1]   = {aram_addr[0], ~aram_addr[0]};
     if (aram_req ^ aram_req_ack) begin
         next_port[1] = PORT_ARAM;
-        next_addr[1] = { 2'b10, 7'b1111000, aram_addr };   // ARAM at bank 2 offset 0x780000 (0x380000 with 4K rows)
         next_we[1]   = aram_we;
         next_oe[1]   = ~aram_we;
-        next_din[1]  = {aram_din, aram_din};
-        next_ds[1]   = {aram_addr[0], ~aram_addr[0]};
     end
 end
 
 // VRAM: bank 3
 always @(*) begin
     next_port[2] = PORT_NONE;
-    next_addr[2] = 0;
-    next_we[2] = 0;
-    next_oe[2] = 0;
-    next_din[2] = 0;
-    next_ds[2] = 0;
+    next_we[2]   = 1'b0;
+    next_oe[2]   = 1'b0;
+    // Predecode VRAM values to avoid adding additional mux when channel is idle
+    next_addr[2] = { 2'b11, 7'b1111100, vram1_addr, 1'b0 };
+    next_din[2]  = { vram2_din, vram1_din };
+    next_ds[2]   = 2'b11;
     if ((vram1_req ^ vram1_ack) && (vram2_req ^ vram2_ack) && (vram1_addr == vram2_addr) && (vram1_we == vram2_we))
     begin
         // 16 bit VRAM access
         next_port[2] = PORT_VRAM;
-        next_addr[2] = { 2'b11, 7'b1111100, vram1_addr, 1'b0 };
-        next_we[2] = vram1_we;
-        next_oe[2] = ~vram1_we;
-        next_din[2] = { vram2_din, vram1_din };
-        next_ds[2] = 2'b11;
+        next_we[2]   = vram1_we;
+        next_oe[2]   = ~vram1_we;
     end else if (vram1_req ^ vram1_ack) begin
         next_port[2] = PORT_VRAM1;
-        next_addr[2] = { 2'b11, 7'b1111100, vram1_addr, 1'b0 };
-        next_we[2] = vram1_we;
-        next_oe[2] = ~vram1_we;
-        next_din[2] = { vram1_din, vram1_din };
-        next_ds[2] = 2'b01;
+        next_we[2]   = vram1_we;
+        next_oe[2]   = ~vram1_we;
+        next_ds[2]   = 2'b01;
     end else if (vram2_req ^ vram2_ack) begin
         next_port[2] = PORT_VRAM2;
         next_addr[2] = { 2'b11, 7'b1111100, vram2_addr, 1'b0 };
-        next_we[2] = vram2_we;
-        next_oe[2] = ~vram2_we;
-        next_din[2] = { vram2_din, vram2_din };
-        next_ds[2] = 2'b10;
+        next_we[2]   = vram2_we;
+        next_oe[2]   = ~vram2_we;
+        next_ds[2]   = 2'b10;
     end
 end
 
@@ -652,7 +643,7 @@ always @(posedge clk, negedge resetn) begin
                 case (port[2])
                 PORT_VRAM: { vram2_dout, vram1_dout } <= din_latch[2];
                 PORT_VRAM1: vram1_dout <= din_latch[2][7:0];
-                PORT_VRAM2: vram2_dout <= din_latch[2][7:0];
+                PORT_VRAM2: vram2_dout <= din_latch[2][15:8];
                 default: ;
                 endcase
             end
