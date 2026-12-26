@@ -125,6 +125,7 @@ architecture rtl of GSU is
 	signal RAM_LAG 	: unsigned(2 downto 0);
 	signal ROM_LAST_CYCLE	: std_logic;
 	signal RAM_LAST_CYCLE	: std_logic; 
+	signal ROM_LDW 		: std_logic;
 	signal ROM_NEED_WAIT 	: std_logic;
 	signal RAM_NEED_WAIT 	: std_logic;
 	signal CODE_IN_ROM 		: std_logic;
@@ -472,7 +473,10 @@ begin
 	end process; 
 	
 	OP_CYCLE_EN <= '1' when OP_CYCLE_CNT = OP_CYCLES else '0';
-	CPU_EN <= EN and (ROM_FETCH_EN or RAM_FETCH_EN or (CACHE_FETCH_EN and OP_CYCLE_EN)) and not RAM_NEED_WAIT and not ROM_NEED_WAIT;
+	-- LDW can start the RAM read before it consumes the next ROM opcode.
+	ROM_LDW <= '1' when ROMST = ROMST_FETCH and IN_CACHE = '0' and RON = '1' and OP.OP = OP_LDW else '0';
+	CPU_EN <= EN and (ROM_FETCH_EN or RAM_FETCH_EN or (CACHE_FETCH_EN and OP_CYCLE_EN) or
+	                  (ROM_LDW and not MC.INCPC)) and not RAM_NEED_WAIT and not ROM_NEED_WAIT;
 	
 	process(CLK, RST_N)
 	begin
@@ -657,7 +661,10 @@ begin
 				
 				if ROMST /= ROMST_IDLE and RON = '1' then
 					if ROM_LAST_CYCLE = '1' then
-						ROM_ACCESS_CNT <= ROM_CYCLES;
+						-- Hold a completed fetch until LDW advances the PC.
+						if ROM_LDW = '0' or (CPU_EN = '1' and MC.INCPC = '1') then
+							ROM_ACCESS_CNT <= ROM_CYCLES;
+						end if;
 					elsif ROM_ACCESS_CNT /= 0 then
 						ROM_ACCESS_CNT <= ROM_ACCESS_CNT - 1;
 					end if;
