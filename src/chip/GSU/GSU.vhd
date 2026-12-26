@@ -421,7 +421,11 @@ begin
 	ROM_LOAD_EN <= '1' when ROMST = ROMST_LOAD and ROM_LAST_CYCLE = '1' and RON = '1' else '0';
 	RAM_LOAD_EN  <= '1' when RAMST = RAMST_LOAD and RAM_LAST_CYCLE = '1' and RAM_BYTES = RAM_WORD and RAN = '1' else '0';
 	
-	ROM_NEED_WAIT <= '1' when (R14_CHANGE = '1' or MC.ROMWAIT = '1') and (ROMST = ROMST_LOAD or ROMST = ROMST_CACHE or (ROMST = ROMST_FETCH and ROM_LAST_CYCLE = '0') or RON = '0') else '0';
+	ROM_NEED_WAIT <= '1' when
+		(OP.OP = OP_STOP and ROMST = ROMST_LOAD) or
+		((R14_CHANGE = '1' or MC.ROMWAIT = '1') and
+		 (ROMST = ROMST_LOAD or ROMST = ROMST_CACHE or
+		  (ROMST = ROMST_FETCH and ROM_LAST_CYCLE = '0') or RON = '0')) else '0';
 	RAM_NEED_WAIT <= '1' when (MC.RAMWAIT = '1' and (RAMST = RAMST_SAVE or RAMST = RAMST_PCF or RAN = '0')) or
 	                          (OP.OP = OP_STOP and (RAMST = RAMST_SAVE or RAMST = RAMST_PCF)) or 
 									  (OP.OP = OP_PLOT and (PC0_OFFS_HIT = '0' or PC0_FULL = '1') and (RAMST = RAMST_SAVE or RAMST = RAMST_PCF or RAN = '0')) or
@@ -1248,6 +1252,7 @@ begin
 						PIX_CACHE(0).PLOTTED(to_integer(not PC_X(2 downto 0))) <= PLOT_EXEC;
 						PIX_CACHE(0).VALID(to_integer(not PC_X(2 downto 0))) <= PLOT_EXEC;
 					elsif OP.OP = OP_RPIX and STATE = 0 then
+						RPIX_DATA <= (others => '0');
 						PIX_CACHE(1).DATA <= PIX_CACHE(0).DATA;
 						PIX_CACHE(1).OFFSET <= PIX_CACHE(0).OFFSET;
 						PIX_CACHE(1).PLOTTED <= PIX_CACHE(0).PLOTTED;
