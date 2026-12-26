@@ -247,9 +247,9 @@ reg do_refresh;
 
 always @(posedge clk, negedge resetn) begin
     if (!resetn) begin
-        do_refresh <= 0;
-        can_refresh <= 0;
-        need_refresh <= 0;
+        do_refresh   <= 1'b0;
+        can_refresh  <= 1'b0;
+        need_refresh <= 1'b0;
 
     end else if (refresh) begin
         do_refresh   <= 1'b0;
@@ -470,17 +470,16 @@ always @(posedge clk, negedge resetn) begin
         normal <= 0;
         setup <= 0;
         refresh_cnt <= 0;
-        dq_oen <= 1;
-        SDRAM_DQM <= 4'b1111;
-        SDRAM_BA <= 0;
-        cmd <= CMD_NOP;
-        a <= 0;
         refresh <= 0;
         total_refresh <= 0;
-        aram_req_last <= 0;
-        late_vram_act <= 0;
+        dq_oen <= 1;
+        SDRAM_DQM <= 4'b1111;
+        SDRAM_BA <= 2'b00;
+        cmd <= CMD_NOP;
         oe_latch <= 0;
         we_latch <= 0;
+        aram_req_last <= 0;
+        late_vram_act <= 0;
         wram_req_ack <= 0;
         rom_req_ack <= 0;
         bsram_req_ack <= 0;
@@ -516,7 +515,7 @@ always @(posedge clk, negedge resetn) begin
             if (setup == T_RP+T_RC+T_RC) begin
                 // set register
                 cmd <= CMD_SetModeReg;
-                a[10:0] <= MODE_REG;
+                a <= MODE_REG;
             end
             if (setup == T_RP+T_RC+T_RC+T_MRD) begin
                 normal <= 1;
