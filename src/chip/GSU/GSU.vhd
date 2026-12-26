@@ -575,15 +575,18 @@ begin
 		wren_b		=> BRAM_CACHE_WE_B,
 		q_b			=> BRAM_CACHE_Q_B
 	);
-	BRAM_CACHE_ADDR_A <= std_logic_vector(CACHE_DST_ADDR) when ROMST = ROMST_CACHE or RAMST = RAMST_CACHE else std_logic_vector(CACHE_POS(8 downto 0));
-	BRAM_CACHE_DI_A <= ROM_DI when CODE_IN_ROM = '1' else 
-					  RAM_DI when CODE_IN_RAM = '1' else
-					  x"00";
-	BRAM_CACHE_WE_A <= '1' when ROM_CACHE_EN = '1' or RAM_CACHE_EN = '1' else '0';
-	
-	BRAM_CACHE_ADDR_B <= SNES_CACHE_ADDR;
-	BRAM_CACHE_DI_B <= DI;
-	BRAM_CACHE_WE_B <= MMIO_CACHE_WR when ENABLE = '1' and FLAG_GO = '0' else '0';
+	-- Port A fetches instructions. Port B writes each fill byte on the
+	-- same rising edge that advances CACHE_DST_ADDR.
+	BRAM_CACHE_ADDR_A <= std_logic_vector(CACHE_POS(8 downto 0));
+	BRAM_CACHE_DI_A <= x"00";
+	BRAM_CACHE_WE_A <= '0';
+
+	BRAM_CACHE_ADDR_B <= std_logic_vector(CACHE_DST_ADDR) when FLAG_GO = '1' else SNES_CACHE_ADDR;
+	BRAM_CACHE_DI_B <= ROM_DI when FLAG_GO = '1' and CODE_IN_ROM = '1' else
+	                   RAM_DI when FLAG_GO = '1' and CODE_IN_RAM = '1' else
+	                   DI;
+	BRAM_CACHE_WE_B <= (ROM_CACHE_EN or RAM_CACHE_EN) and EN when FLAG_GO = '1' else
+	                   MMIO_CACHE_WR and ENABLE;
 	
 	
 	--Memory buses
