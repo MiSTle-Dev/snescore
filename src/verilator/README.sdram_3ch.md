@@ -11,8 +11,9 @@ SDRAM pin model in eight configurations: 16 MiB / 32 MiB SDRAM, with every
 combination of `ROM_DONE_DELAY` and `BSRAM_DONE_DELAY` disabled/enabled.
 Executables go into `/tmp/snestang-sdram-gsu` by default (`BUILD_DIR` overrides it).
 
-WRAM, ROM, BSRAM, and RV share channel 0, in that priority order. Each has an independent request/ack handshake. ARAM runs
-independently in channel 1 and bank 2; VRAM uses channel 2 and bank 3.
+Channel 0 prioritizes WRAM, SNES ROM, SNES BSRAM, GSU ROM, GSU BSRAM, then RV.
+ROM and BSRAM each have one request/ack handshake shared by the SNES and GSU.
+ARAM runs independently in channel 1 and bank 2. VRAM uses channel 2 and bank 3.
 Channel 0 reserves at cycle 0, ACKs at cycle 2, and captures read data at cycle 5.
 ROM/BSRAM read done toggles at cycle 5 or cycle 7 according to its delay parameter.
 BSRAM write done toggles at cycle 2; ROM loader writes use ACK without done.

@@ -267,8 +267,15 @@ end
 assign refreshing = refresh;
 assign ready      = normal;
 
+wire wram_pending  = wram_req  ^ wram_req_ack;
+wire rom_pending   = rom_req   ^ rom_req_ack;
+wire bsram_pending = bsram_req ^ bsram_req_ack;
+wire rv_pending    = rv_req    ^ rv_req_ack;
+
+wire gsu_rom_stall = gsu_stall || (bsram_pending && !bsram_gsu);
+
 // ROM: bank 0,1
-// Priority: WRAM, ROM, BSRAM, then RV. GSU requests yield for refresh or RV starvation.
+// Priority: WRAM, SNES ROM, SNES BSRAM, GSU ROM, GSU BSRAM, RV.
 always @(*) begin
     next_port[0] = PORT_NONE;
     next_addr[0] = 0;
@@ -276,7 +283,7 @@ always @(*) begin
     next_oe[0] = 0;
     next_ds[0] = 0;
     next_din[0] = 0;
-    if (wram_req ^ wram_req_ack) begin
+    if (wram_pending) begin
         next_port[0] = PORT_WRAM;
         next_din[0]  = { wram_din, wram_din };
         next_we[0]   = wram_we;
@@ -289,7 +296,7 @@ always @(*) begin
 `else
         next_addr[0] = { 2'b00, 6'b111111, wram_addr[16:1], 1'b0 };
 `endif
-    end else if (rom_req ^ rom_req_ack && (!rom_gsu || !gsu_stall)) begin
+    end else if (rom_pending && (!rom_gsu || !gsu_rom_stall)) begin
         next_port[0] = PORT_ROM;
         next_din[0]  = rom_din;
         next_ds[0]   = rom_ds;
@@ -306,7 +313,7 @@ always @(*) begin
         next_we[0]   = rom_we;
         next_oe[0]   = ~rom_we;
 `endif
-    end else if (bsram_req ^ bsram_req_ack && (!bsram_gsu || !gsu_stall)) begin
+    end else if (bsram_pending && (!bsram_gsu || !gsu_stall)) begin
         next_port[0] = PORT_BSRAM;
         next_addr[0] = { 2'b01, 3'b011, bsram_addr };   // BSRAM at physical 3MB in bank 1
         next_din[0] = bsram_din;
@@ -315,7 +322,7 @@ always @(*) begin
         next_oe[0] = ~bsram_we;
     end else if (need_refresh) begin
         /* no-op */
-    end else if (rv_req ^ rv_req_ack) begin
+    end else if (rv_pending) begin
         next_port[0] = PORT_RV;
         next_addr[0] = { 2'b01, 2'b01, rv_addr[20:1], 1'b0 }; // RV window starts at bank 1 offset 0x200000
         next_we[0] = rv_we;
@@ -652,7 +659,7 @@ always @(posedge clk, negedge resetn) begin
 
             // Count frames with a pending RV request; GSU yields when the counter saturates.
             if (cycle[7]) begin
-                if (rv_req ^ rv_req_ack)
+                if (rv_pending)
                     rv_stall_cnt <= ~&rv_stall_cnt ? rv_stall_cnt + 1 : rv_stall_cnt;
                 else
                     rv_stall_cnt <= 0;
