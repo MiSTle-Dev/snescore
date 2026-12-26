@@ -30,10 +30,8 @@
 `endif
 
 `ifdef CHIP_GSU
-`ifndef BSRAM_BRAM
 `ifndef BSRAM_CACHE
-`error "GSU requires either BSRAM in BRAM on BSRAM cache"
-`endif
+`error "GSU requires BSRAM_CACHE"
 `endif
 `endif
 
@@ -658,7 +656,6 @@ reg         bsram_req;
 wire        bsram_req_ack;
 reg  [19:0] bsram_addr_sd /* synthesis syn_keep=1 */;
 wire  [7:0] bsram_dout /* synthesis syn_keep=1 */;
-wire [15:0] bsram_word;
 reg         bsram_word_valid;
 reg   [7:0] bsram_din /* synthesis syn_keep=1 */;
 reg         bsram_wr_r /* synthesis syn_keep=1 */;
@@ -672,14 +669,10 @@ wire        bsram_busy;
 wire        bsram_rd = ~BSRAM_CE_N & ~BSRAM_RD_N;
 wire        bsram_wr = ~BSRAM_CE_N & ~BSRAM_WE_N;
 
-wire        bsram_write_request;
-wire        bsram_read_request;
+wire        bsram_write_request = snes_resetn && bsram_wr && (BSRAM_ADDR != bsram_addr_sd || !bsram_wr_r);
+wire        bsram_read_request  = snes_resetn && bsram_rd && (BSRAM_ADDR != bsram_addr_sd || !bsram_word_valid);
 
-`ifdef BSRAM_BRAM
-assign bsram_busy          = 0;
-assign bsram_write_request = 0;
-assign bsram_read_request  = 0;
-`elsif BSRAM_CACHE
+`ifdef BSRAM_CACHE
 wire [19:0] bsram_sd_addr;
 wire [15:0] bsram_sd_din;
 wire [15:0] bsram_sd_word;
@@ -716,14 +709,9 @@ always @(posedge fclk) begin
     end
 end
 
-assign bsram_write_request = ((bsram_wr && (BSRAM_ADDR != bsram_addr_sd)) || (bsram_wr && ~bsram_wr_r)) && snes_resetn;
-assign bsram_read_request  =  (bsram_rd && (BSRAM_ADDR != bsram_addr_sd || !bsram_word_valid)) && snes_resetn;
-
 `else
-assign bsram_busy          = 0;
-assign bsram_write_request = ((bsram_wr && (BSRAM_ADDR != bsram_addr_sd)) || (bsram_wr && ~bsram_wr_r)) && snes_resetn;
-assign bsram_read_request  =  (bsram_rd && (BSRAM_ADDR != bsram_addr_sd || !bsram_word_valid)) && snes_resetn;
-
+wire [15:0] bsram_word;
+assign bsram_busy = 1'b0;
 assign bsram_dout = BSRAM_ADDR[0] ? bsram_word[15:8] : bsram_word[7:0];
 `endif
 
@@ -745,12 +733,8 @@ assign ARAM_Q = ARAM_ADDR[0] ? aram_word[15:8] : aram_word[7:0];
 // Hold completion high until the next ROM request snapshots the done toggle.
 assign ROM_DONE = (rom_done_r != rom_done);
 
-`ifdef BSRAM_BRAM
-assign BSRAM_DONE = 1'b1;
-`else
 // Mask the previous completion through the edge that launches a blocked request.
 assign BSRAM_DONE = (bsram_done_r != bsram_done) && !bsram_blocked;
-`endif
 
 // Queue ROM/WRAM/ARAM when their own ACK matches req; BSRAM uses cache busy.
 // Read word tracking suppresses repeats until the address changes; adjacent
@@ -890,71 +874,12 @@ reg  [15:0] rv_dout0;
 reg         rv_valid_r;
 reg         rv_word;           // which word
 reg         rv_req;            // SDRAM request toggle
-wire [15:0] rv_sdram_dout;
+wire        rv_req_ack;
+wire [15:0] rv_dout;
 reg [1:0]   rv_ds;
 reg         rv_new_req;
 wire        rv_write = |rv_wstrb;
 wire        rv_new_req_t = rv_valid & ~rv_valid_r;
-wire        rv_sdram_req_ack;
-`else
-wire        rv_req = 1'b0;
-wire [15:0] rv_sdram_dout = 16'h0000;
-wire        rv_sdram_req_ack = 1'b0;
-`endif
-
-`ifdef BSRAM_BRAM
-// IOSys maps 0x700000-0x7fffff to BSRAM. The 64 KiB block RAM mirrors
-// throughout that window, as it does for the SNES BSRAM address port.
-reg         bsram_bram_req_ack;
-wire        bsram_bram_en = resetn;  // continuous read
-`ifndef NO_RV
-wire        rv_bsram_sel = rv_addr[22:20] == 3'b111;
-reg         rv_bram_req, rv_bram_req_ack;
-wire [15:0] rv_bram_dout;
-wire        rv_req_ack = rv_bsram_sel ? rv_bram_req_ack : rv_sdram_req_ack;
-wire        rv_req_active = rv_bsram_sel ? rv_bram_req : rv_req;
-wire [15:0] rv_dout = rv_bsram_sel ? rv_bram_dout : rv_sdram_dout;
-wire        rv_bram_en = resetn && (rv_bram_req ^ rv_bram_req_ack);
-`endif
-
-bsram_bram bsram_mem (
-    .clk(mclk),
-    .snes_en(bsram_bram_en), .snes_addr(BSRAM_ADDR[15:0]),
-    .snes_we(bsram_wr), .snes_din(BSRAM_D), .snes_dout(bsram_dout),
-`ifdef NO_RV
-    .rv_en(1'b0), .rv_addr(16'h00000),
-    .rv_we(1'b0), .rv_ds(2'b00),
-    .rv_din(16'h0000), .rv_dout()
-`else
-    .rv_en(rv_bram_en), .rv_addr({rv_addr[15:2], rv_word}),
-    .rv_we(rv_write), .rv_ds(rv_ds),
-    .rv_din(rv_word ? rv_wdata[31:16] : rv_wdata[15:0]), .rv_dout(rv_bram_dout)
-`endif
-);
-
-always @(posedge mclk) begin
-    if (~resetn) begin
-        bsram_bram_req_ack <= 0;
-`ifndef NO_RV
-        rv_bram_req_ack <= 0;
-`endif
-
-    end else begin
-        bsram_bram_req_ack <= bsram_req;
-`ifndef NO_RV
-        rv_bram_req_ack <= rv_bram_req;
-`endif
-    end
-end
-
-assign bsram_req_ack = bsram_bram_req_ack;
-
-`else
-wire        rv_req_ack = rv_sdram_req_ack;
-wire        rv_req_active = rv_req;
-wire [15:0] rv_dout = rv_sdram_dout;
-`endif
-`ifndef NO_RV
 wire [31:0] rv_rdata = {rv_dout, rv_dout0};
 `endif
 
@@ -1007,11 +932,7 @@ sdram_snes sdram(
     .rom_done(rom_done), .rom_gsu(rom_gsu),
 
     // BSRAM accesses
-`ifdef BSRAM_BRAM
-    .bsram_addr(20'b0), .bsram_din(8'b0), .bsram_dout(),
-    .bsram_req(1'b0), .bsram_req_ack(), .bsram_we(1'b0),
-    .bsram_done(),
-`elsif BSRAM_CACHE
+`ifdef BSRAM_CACHE
     .bsram_addr(bsram_sd_addr), .bsram_din(bsram_sd_din), .bsram_dout(bsram_sd_word),
     .bsram_req(bsram_sd_req), .bsram_req_ack(bsram_sd_ack), .bsram_we(bsram_sd_we),
     .bsram_ds(bsram_sd_ds), .bsram_done(bsram_sd_done), .bsram_gsu(bsram_gsu),
@@ -1039,8 +960,8 @@ sdram_snes sdram(
     .rv_addr(22'h00000), .rv_din(16'h0000), .rv_dout(),
     .rv_req(1'b0), .rv_req_ack(), .rv_ds(2'b00), .rv_we(1'b0)
 `else
-    .rv_addr({rv_addr[22:2], rv_word}), .rv_din(rv_word ? rv_wdata[31:16] : rv_wdata[15:0]), .rv_dout(rv_sdram_dout),
-    .rv_req(rv_req), .rv_req_ack(rv_sdram_req_ack), .rv_ds(rv_ds), .rv_we(rv_wstrb != 0)
+    .rv_addr({rv_addr[22:2], rv_word}), .rv_din(rv_word ? rv_wdata[31:16] : rv_wdata[15:0]), .rv_dout(rv_dout),
+    .rv_req(rv_req), .rv_req_ack(rv_req_ack), .rv_ds(rv_ds), .rv_we(rv_write)
 `endif
 );
 
@@ -1404,10 +1325,7 @@ always @(posedge mclk) begin            // RV
         rv_valid_r <= 0;
         rv_new_req <= 0;
         // Keep the toggle handshake idle across a warm reset.
-        rv_req <= rv_sdram_req_ack;
-`ifdef BSRAM_BRAM
-        rv_bram_req <= rv_bram_req_ack;
-`endif
+        rv_req <= rv_req_ack;
     end else begin
         if (rv_new_req_t) rv_new_req <= 1;
 
@@ -1417,11 +1335,6 @@ always @(posedge mclk) begin            // RV
         case (rvst)
         RV_IDLE_REQ0: if (rv_new_req || rv_new_req_t) begin
             rv_new_req <= 0;
-`ifdef BSRAM_BRAM
-            if (rv_bsram_sel)
-                rv_bram_req <= ~rv_bram_req;
-            else
-`endif
             rv_req <= ~rv_req;
             if (rv_write && rv_wstrb[1:0] == 2'b0) begin
                 // shortcut for only writing the upper word
@@ -1439,17 +1352,12 @@ always @(posedge mclk) begin            // RV
         end
 
         RV_WAIT0_REQ1: begin
-            if (rv_req_active == rv_req_ack) begin
+            if (rv_req == rv_req_ack) begin
                 if (rv_write && rv_wstrb[3:2] == 2'b0) begin
                     // Only the lower halfword was written.
                     rv_ready <= 1;
                     rvst <= RV_IDLE_REQ0;
                 end else begin
-`ifdef BSRAM_BRAM
-                    if (rv_bsram_sel)
-                        rv_bram_req <= ~rv_bram_req;
-                    else
-`endif
                     rv_req <= ~rv_req;  // request upper halfword
                     rv_word <= 1;
                     rv_ds <= rv_write ? rv_wstrb[3:2] : 2'b11;
@@ -1464,7 +1372,7 @@ always @(posedge mclk) begin            // RV
         end
 
         RV_WAIT1:
-            if (rv_req_active == rv_req_ack) begin
+            if (rv_req == rv_req_ack) begin
                 if (rv_write) begin
                     rv_ready <= 1;
                     rvst <= RV_IDLE_REQ0;

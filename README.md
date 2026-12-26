@@ -28,7 +28,7 @@ Restart the core. Press **F12** or **Select + Start** and choose **Cartridge** t
 
 ## IcePi
 
-Both IcePi Zero and IcePi Zero XL support DSP cartridge add-on chips. IcePi Zero XL also supports the GSU (Super FX) chip, allowing games such as Super Mario World 2: Yoshi's Island and Star Fox to run.
+IcePi Zero and IcePi Zero XL support DSP and GSU (Super FX) games. Both use the same [SDRAM-backed BSRAM cache](src/verilator/README.bsram_cache.md) as the MiSTle GW5A-25K.
 
 The USB HID controllers run in FPGA gateware; IcePi-Zero has no dedicated USB controller chip for them. Some USB HID devices may therefore be incompatible. Each port supports one device, so USB hubs and composite devices such as combined keyboard/mouse units may not work. Low-speed and full-speed USB 2.0 HID devices are the intended devices. This limitation is also described in the [IcePi-Zero Minimig USB support notes](https://github.com/m1nl/icepi-zero-minimig/blob/main/README.md#usb-support).
 

@@ -6,12 +6,6 @@
         <Source name="../snestang_top.v" type="Verilog" type_short="Verilog">
             <Options top_module="snestang_top"/>
         </Source>
-        <Source name="bsram_bram.v" type="Verilog" type_short="Verilog">
-            <Options/>
-        </Source>
-        <Source name="bsram_bram_lattice.v" type="Verilog" type_short="Verilog">
-            <Options/>
-        </Source>
         <Source name="../rst_sync.v" type="Verilog" type_short="Verilog">
             <Options/>
         </Source>
