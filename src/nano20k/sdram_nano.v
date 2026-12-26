@@ -3,9 +3,10 @@
 // m1nl 2026.9
 //
 // Fixed 8 MiB SDRAM: four 2 MiB banks, 2K rows, 256 32-bit words per row.
-// CH0 serves WRAM, ROM and BSRAM in priority order. The 4 MiB ROM mirrors
-// at bit 22. Offsets 0x000000-0x3AFFFF map directly, 0x3B0000-0x3FFFFF
-// move to 0x4B0000-0x4FFFFF. BSRAM and WRAM stay at 0x3C0000 and 0x3E0000.
+// CH0 prioritizes WRAM, SNES ROM, SNES BSRAM, GSU ROM, then GSU BSRAM.
+// The 4 MiB ROM mirrors at bit 22. Offsets 0x000000-0x3AFFFF map directly,
+// 0x3B0000-0x3FFFFF move to 0x4B0000-0x4FFFFF. BSRAM and WRAM stay at
+// 0x3C0000 and 0x3E0000.
 // ARAM has two 64 KiB copies at 0x3B0000 and 0x400000. CH1 reads
 // the copy outside CH0's bank. Posted writes use both channels together.
 // Reset leaves SDRAM untouched. Unwritten ARAM bytes are unspecified.
@@ -268,6 +269,13 @@ end
 assign refreshing = refresh;
 assign ready      = normal;
 
+wire wram_pending  = wram_req  ^ wram_req_ack;
+wire rom_pending   = rom_req   ^ rom_req_ack;
+wire bsram_pending = bsram_req ^ bsram_req_ack;
+wire rv_pending    = rv_req    ^ rv_req_ack;
+
+wire gsu_rom_stall = need_refresh || (bsram_pending && !bsram_gsu);
+
 // Slot 0 holds the oldest posted byte. Slot 1 is valid only when both are full.
 // Both channels reserve slot 0 before it is retired at cycle 1. A simultaneous
 // push can use the freed slot without changing either valid bit.
@@ -344,14 +352,14 @@ always @(*) begin
     next_oe[0] = 0;
     next_ds[0] = mirror_ds;
     next_din[0] = mirror_data;
-    if (wram_req ^ wram_req_ack) begin
+    if (wram_pending) begin
         next_port[0] = PORT_WRAM;
         next_addr[0] = {6'b01_1111, wram_addr[16:1], 1'b0};
         next_din[0] = {wram_din, wram_din};
         next_ds[0] = {wram_addr[0], ~wram_addr[0]};
         next_we[0] = wram_we;
         next_oe[0] = ~wram_we;
-    end else if ((rom_req ^ rom_req_ack) && (!rom_gsu || !need_refresh)) begin
+    end else if (rom_pending && (!rom_gsu || !gsu_rom_stall)) begin
         next_port[0] = PORT_ROM;
         next_addr[0] = rom_addr[21:16] >= 6'h3B ?
                        {3'b100, rom_addr[19:1], 1'b0} : {1'b0, rom_addr[21:1], 1'b0};
@@ -359,7 +367,7 @@ always @(*) begin
         next_ds[0] = rom_ds;
         next_we[0] = rom_we;
         next_oe[0] = ~rom_we;
-    end else if ((bsram_req ^ bsram_req_ack) && (!bsram_gsu || !need_refresh)) begin
+    end else if (bsram_pending && (!bsram_gsu || !need_refresh)) begin
         next_port[0] = PORT_BSRAM;
         next_addr[0] = {6'b01_1110, bsram_addr[16:1], 1'b0};
         next_din[0] = bsram_din;
@@ -395,7 +403,7 @@ always @(*) begin
         next_port[1] = PORT_ARAM_READ;
         next_addr[1] = {aram_read_bank, aram_addr};
         next_oe[1] = 1;
-    end else if (ch0_idle && !need_refresh && (rv_req ^ rv_req_ack)) begin
+    end else if (ch0_idle && !need_refresh && rv_pending) begin
         next_port[1] = PORT_RV;
         next_we[1] = rv_we;
         next_oe[1] = ~rv_we;

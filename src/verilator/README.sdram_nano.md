@@ -20,6 +20,11 @@ frame schedule instead of being interrupted by a reference edge.
 
 ## ROM and audio RAM
 
+Channel 0 prioritizes WRAM, SNES ROM, SNES BSRAM, GSU ROM, then GSU BSRAM.
+Both GSU ports yield to required refresh. The test issues simultaneous ROM
+and BSRAM reads for all four SNES/GSU combinations and checks the first
+acknowledgment and both read results.
+
 ROM offsets below `0x3B0000` map directly. The last 320 KiB of a 4 MiB ROM
 map to `0x4B0000–0x4FFFFF`, leaving WRAM and BSRAM at their original
 addresses. The test checks physical placement and readback across the

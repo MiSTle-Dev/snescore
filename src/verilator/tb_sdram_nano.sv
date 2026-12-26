@@ -197,6 +197,34 @@ module tb_sdram_nano;
             settle();
         end
     endtask
+    // Both clients request a read in the same frame. Check the first ACK
+    // and make sure the deferred request still completes with its own data.
+    task check_rom_bsram_priority(input bit rom_is_gsu, input bit bsram_is_gsu,
+                                  input bit bsram_first);
+        reg old_rom_done, old_bsram_done;
+        integer n;
+        begin
+            @(negedge mclk);
+            old_rom_done=rom_done;
+            old_bsram_done=bsram_done;
+            rom_gsu=rom_is_gsu; rom_addr=22'h80; rom_we=0; rom_req=~rom_req;
+            bsram_gsu=bsram_is_gsu; bsram_addr=0; bsram_we=0; bsram_req=~bsram_req;
+            n=0;
+            while (rom_req_ack!==rom_req && bsram_req_ack!==bsram_req && n<100) begin
+                tick(); n=n+1;
+            end
+            if (n==100) $fatal(1,"Concurrent ROM/BSRAM ACK timeout");
+            if ({rom_req_ack == rom_req, bsram_req_ack == bsram_req} !==
+                (bsram_first ? 2'b01 : 2'b10))
+                $fatal(1,"Wrong first ACK for rom_gsu=%b bsram_gsu=%b",rom_gsu,bsram_gsu);
+            settle();
+            if (rom_req_ack!==rom_req || bsram_req_ack!==bsram_req ||
+                rom_done!==~old_rom_done || bsram_done!==~old_bsram_done ||
+                rom_dout!==16'ha55a || bsram_dout!==16'h5aa5)
+                $fatal(1,"Concurrent ROM/BSRAM reads failed");
+            rom_gsu=0; bsram_gsu=0;
+        end
+    endtask
     // Inject a real registered request on the mclk edge immediately preceding
     // cycle-2 refresh selection. Cycle-4 alignment incorrectly samples the old
     // toggle on that same edge; the restored cycle-3 alignment sees the new one.
@@ -465,7 +493,11 @@ module tb_sdram_nano;
         resetn=1;repeat(30) tick();align_idle();
         if (aram_valid!==2'b00) $fatal(1,"Reset did not discard posted writes");
         check_copies(before_reset);
-        $display("PASS: Nano phase=%0d ROM delay=%0d BSRAM delay=%0d: ROM map, mirrored ARAM, FIFO, mixed traffic, refresh, reset",CLOCK_PHASE,ROM_DELAY,DONE_DELAY);
+        check_rom_bsram_priority(1,0,1); // SNES BSRAM before GSU ROM
+        check_rom_bsram_priority(1,1,0); // GSU ROM before GSU BSRAM
+        check_rom_bsram_priority(0,0,0); // SNES ROM before SNES BSRAM
+        check_rom_bsram_priority(0,1,0); // SNES ROM before GSU BSRAM
+        $display("PASS: Nano phase=%0d ROM delay=%0d BSRAM delay=%0d: ROM map, GSU priority, mirrored ARAM, FIFO, mixed traffic, refresh, reset",CLOCK_PHASE,ROM_DELAY,DONE_DELAY);
         $finish;
     end
     initial begin #200000; $fatal(1,"Nano SDRAM watchdog");end
