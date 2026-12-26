@@ -27,6 +27,7 @@ begin
     );
 
     process
+        alias en is << signal .gsu_pixel_cache_tb.dut.EN : std_logic >>;
         procedure tick is
         begin
             wait for 5 ns;
@@ -67,6 +68,7 @@ begin
             done <= '0';
         end procedure;
         variable code : program_t;
+        variable cycles : natural;
     begin
         for speed in 0 to 1 loop
             for scenario in scenario_t loop
@@ -99,6 +101,20 @@ begin
                 end loop;
                 write_reg(16#301E#, x"00");
                 write_reg(16#301F#, x"00");
+
+                -- The NOP after the last PLOT must start the flush on an idle bus.
+                if scenario = full_row or scenario = partial_row then
+                    cycles := 0;
+                    for i in 1 to 32 loop
+                        exit when ram_ce_n = '0';
+                        if en = '1' then cycles := cycles + 1; end if;
+                        tick;
+                    end loop;
+                    -- Pipeline fill, IBT (2), COLOR, one or eight PLOTs, NOP.
+                    assert (scenario = full_row and cycles = 13) or
+                           (scenario = partial_row and cycles = 6)
+                        report "Pixel flush started after " & integer'image(cycles) & " cycles" severity failure;
+                end if;
 
                 if scenario = partial_row then
                     transfer(0, '1', x"80");

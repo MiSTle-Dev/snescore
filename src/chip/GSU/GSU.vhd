@@ -814,6 +814,9 @@ begin
 							RAM_BYTES <= '0';
 							RAMST <= RAMST_SAVE;
 						end if;
+					elsif PC0_FLUSH = '1' and PC1_EMPTY = '1' and RAMST = RAMST_IDLE then
+						PCF_RW <= PC0_FULL;
+						RAMST <= RAMST_PCF;
 					elsif PC1_EMPTY = '0' then
 						PCF_RW <= PC1_FULL;
 						RAMST <= RAMST_PCF;
