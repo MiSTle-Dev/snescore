@@ -1,3 +1,84 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use ieee.std_logic_textio.all;
+use std.textio.all;
+
+-- The combined DSP data image has many identical 16-word pages. Keep
+-- contiguous ranges aligned so address translation only needs a few LUTs.
+entity DSPnPackedROM is
+    generic (
+        ROM_FILE : string;
+        ROM_SIZE : positive
+    );
+    port (
+        clock   : in  std_logic;
+        address : in  std_logic_vector(12 downto 0);
+        q       : out std_logic_vector(15 downto 0)
+    );
+end entity;
+
+architecture rtl of DSPnPackedROM is
+    type rom_t is array (0 to 4095) of std_logic_vector(15 downto 0);
+
+    function packed_address(addr : std_logic_vector(12 downto 0)) return natural is
+        variable page : std_logic_vector(8 downto 0);
+        variable slot : std_logic_vector(7 downto 0);
+    begin
+        page := addr(12 downto 4);
+        case to_integer(unsigned(page)) is
+            -- DSP1 and DSP1B share their first 17 pages.
+            when 0 to 51 | 64 to 80 => slot := "00" & page(5 downto 0);
+            when 81 to 95           => slot := "0100" & page(3 downto 0);
+            when 96 to 111          => slot := "0101" & page(3 downto 0);
+            when 112 to 115         => slot := "001111" & page(1 downto 0);
+            -- DSP2 repeats two sets of four pages in different orders.
+            when 128 to 143         => slot := "001101" & page(1 downto 0);
+            when 160 to 175         => slot := "001110" & page(3 downto 2);
+            when 191                => slot := x"40";
+            -- DSP3 and DSP4
+            when 192 to 253         => slot := page(7 downto 0);
+            when 256 to 259         => slot := "100111" & page(1 downto 0);
+            when 260 to 261         => slot := "1111111" & page(0);
+            -- ST010 pages 348..350 repeat 332..334.
+            when 320 to 347 | 352 to 383 => slot := "10" & page(5 downto 0);
+            when 348 to 350         => slot := "100011" & page(1 downto 0);
+            when 384 to 415         => slot := "011" & page(4 downto 0);
+            -- All-ones and all-zero pages
+            when 52 to 63 | 116 to 127 | 144 to 159 | 176 to 190 | 254 to 255 =>
+                slot := x"3F";
+            when others => slot := x"00";
+        end case;
+        return to_integer(unsigned(slot) & unsigned(addr(3 downto 0)));
+    end function;
+
+    -- Pack the original hex file at elaboration using the same map as reads.
+    impure function init_rom return rom_t is
+        file source : text open read_mode is ROM_FILE;
+        variable row : line;
+        variable word : std_logic_vector(15 downto 0);
+        variable result : rom_t;
+    begin
+        for i in 0 to ROM_SIZE - 1 loop
+            readline(source, row);
+            hread(row, word);
+            result(packed_address(std_logic_vector(to_unsigned(i, 13)))) := word;
+        end loop;
+        return result;
+    end function;
+
+    signal rom : rom_t := init_rom;
+    attribute syn_ramstyle : string;
+    attribute syn_ramstyle of rom : signal is "block_ram";
+begin
+    process (clock)
+    begin
+        if rising_edge(clock) then
+            q <= rom(packed_address(address));
+        end if;
+    end process;
+end architecture;
+
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 library STD;
@@ -61,25 +142,11 @@ architecture rtl of DSPn is
 		end if;
 	end function;
 
-	function rom_size(limited : boolean; dsp1_size : integer; full_size : integer)
-		return integer is
-	begin
-		if limited then
-			return dsp1_size;
-		else
-			return full_size;
-		end if;
-	end function;
-
-        -- To save bram, the DSP ROM can be limited to DSP1 only. The DSP2
-        -- and up will stop working properly in that case, but the majority
-        -- of DSP supported games are DSP1 incl. Mario Kart
 	constant PROG_ROM_FILE: string := rom_file_path(VENDOR) & "dsp11b23410_p.hex";
-	constant PROG_ROM_SIZE: integer := rom_size(DSP1_ROM_LIMIT, 2533, 8096);
-
+	constant PROG_ROM_SIZE: integer := 8096;
 	constant DATA_ROM_FILE: string := rom_file_path(VENDOR) & "dsp11b23410_d.hex";
-	constant DATA_ROM_SIZE: integer := rom_size(DSP1_ROM_LIMIT, 2048, 7168);
-              
+	constant DATA_ROM_SIZE: integer := 7168;
+
 	-- IO Registers
 	signal DR	: std_logic_vector(15 downto 0);
 	signal SR	: std_logic_vector(15 downto 0);
@@ -536,17 +603,25 @@ begin
 	                 std_logic_vector(unsigned(RP( 9 downto 0)) + ("1"&x"000")) when VER="011" else
 	                 std_logic_vector(unsigned(RP(10 downto 0)) + ("1"&x"400"));
 
-	DATA_ROM : entity work.spram_sz generic map(13, 16, DATA_ROM_SIZE, DATA_ROM_FILE)
-	port map(
-		clock		=> CLK,
-		address		=> DATA_ROM_ADDR,
-		data		=> (others => '0'),
-		enable		=> '1',
-		wren		=> '0',
-		cs		=> '1',
-		q		=> DATA_ROM_Q
-	);
-	
+	packed_data : if DSP_PACK_DATA_ROM generate
+		DATA_ROM : entity work.DSPnPackedROM
+			generic map (DATA_ROM_FILE, DATA_ROM_SIZE)
+			port map (CLK, DATA_ROM_ADDR, DATA_ROM_Q);
+	end generate;
+
+	flat_data : if not DSP_PACK_DATA_ROM generate
+		DATA_ROM : entity work.spram_sz generic map(13, 16, DATA_ROM_SIZE, DATA_ROM_FILE)
+		port map(
+			clock		=> CLK,
+			address		=> DATA_ROM_ADDR,
+			data		=> (others => '0'),
+			enable		=> '1',
+			wren		=> '0',
+			cs		=> '1',
+			q		=> DATA_ROM_Q
+		);
+	end generate;
+
 	DATA_RAM_ADDR_A <= "000" & DP(7 downto 0) when VER(2)='0' else DP;
 	DATA_RAM_ADDR_B <= SS_RAM_A(11 downto 1) when SS_BUSY = '1' else
 						DP_ADDR(11 downto 1) when DP_SEL = '1' and (WR_N = '0' or RD_N = '0') else

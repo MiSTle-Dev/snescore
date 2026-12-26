@@ -15,7 +15,7 @@ package board_config is
     constant SDRAM_3CH : boolean := true;
     constant CHIP_DSPn : boolean := true;
     constant CHIP_GSU  : boolean := false;
-    constant DSP1_ROM_LIMIT : boolean := false;
+    constant DSP_PACK_DATA_ROM : boolean := false;
 
     constant CONTROLLER_SNES   : boolean := true;
     constant CONTROLLER_DS2    : boolean := true;
