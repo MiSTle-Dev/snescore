@@ -53,6 +53,7 @@ entity GSUMap is
 		BSRAM_MASK	: in std_logic_vector(23 downto 0);
 
 		TURBO		   : in std_logic;
+		FASTROM		: in std_logic;
 
 		CPURD_CYC_N	: in std_logic;
 		PARD_CYC_N	: in std_logic;
@@ -109,6 +110,7 @@ begin
 		RAM_DONE		=> BSRAM_DONE,
 				
 		TURBO			=> TURBO,
+		FASTROM		=> FASTROM,
 
 		GSU_RAM_ACCESS_O	=> GSU_RAM_ACCESS_I,
 

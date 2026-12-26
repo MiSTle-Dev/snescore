@@ -22,6 +22,7 @@ entity GSU is
 		SYSCLKR_CE	: in std_logic;
 		
 		TURBO			: in std_logic;
+		FASTROM		: in std_logic;
 
 		IRQ_N			: out std_logic;
 		
@@ -121,6 +122,7 @@ architecture rtl of GSU is
 	signal RAM_LOAD_EN 		: std_logic;
 	signal ROM_ACCESS_CNT 	: unsigned(2 downto 0);
 	signal RAM_ACCESS_CNT 	: unsigned(2 downto 0);
+	signal RAM_LAG 	: unsigned(2 downto 0);
 	signal ROM_LAST_CYCLE	: std_logic;
 	signal RAM_LAST_CYCLE	: std_logic; 
 	signal ROM_NEED_WAIT 	: std_logic;
@@ -406,7 +408,7 @@ begin
 	
 	
 	--CPU Core
-	CODE_IN_ROM <= '1' when PBR <= x"5F" else '0';
+	CODE_IN_ROM <= '1' when PBR <= x"5F" or (PBR >= x"80" and FASTROM = '1') else '0';
 	CODE_IN_RAM <= '1' when PBR(7 downto 1) = "0111000" else '0';
 	IN_CACHE <= '1' when CACHE_POS(15 downto 9) = "0000000" else '0';
 	VAL_CACHE <= CACHE_VALID(to_integer(CACHE_POS(8 downto 4)));
@@ -598,7 +600,7 @@ begin
 				elsif SPEED = '0' then
 					ROM_CYCLES := "010";
 				else
-					ROM_CYCLES := "110";
+					ROM_CYCLES := "100";
 				end if;
 
 				case ROMST is
@@ -632,8 +634,12 @@ begin
 					if CPU_EN = '1' and R14_CHANGE = '1' then
 						FLAG_R <= '1';
 						ROMST <= ROMST_LOAD;
+						ROM_CYCLES := ROM_CYCLES + 2;
 					elsif IN_CACHE = '0' and CODE_IN_ROM = '1' and (ROMST = ROMST_IDLE or ROMST = ROMST_LOAD) then
 						ROMST <= ROMST_FETCH;
+						if ROMST = ROMST_IDLE then
+							ROM_CYCLES := ROM_CYCLES - 1;
+						end if;
 					elsif IN_CACHE = '1' and VAL_CACHE = '0' and CODE_IN_ROM = '1' and ROMST = ROMST_IDLE then
 						ROMST <= ROMST_CACHE;
 					end if;
@@ -674,7 +680,7 @@ begin
 		end if;
 	end process;
 	
-	RAM_LAST_CYCLE <= '1' when RAM_ACCESS_CNT = 0 and RAM_DONE = '1' else '0'; 
+	RAM_LAST_CYCLE <= '1' when RAM_DONE = '1' AND (RAM_ACCESS_CNT = 0 OR (RAM_ACCESS_CNT = 1 AND TURBO = '0' AND RAM_LAG /= 0)) else '0';
 	process(CLK, RST_N)
 		variable RAM_CYCLES : unsigned(2 downto 0);
 	begin
@@ -684,15 +690,16 @@ begin
 			RAM_LOAD_DATA <= (others => '0');
 			RAM_WORD <= '0';
 			RAM_BYTES <= '0';
-			RAM_ACCESS_CNT <= "001";
+			RAM_ACCESS_CNT <= "010";
+			RAM_LAG <= "000";
 			RAMST <= RAMST_IDLE;
 			PCF_RW <= '0';
 		elsif rising_edge(CLK) then
 			if EN = '1' then
 				if TURBO = '1' then
-					RAM_CYCLES := "011";
+					RAM_CYCLES := "010";
 				elsif SPEED = '0' then
-					RAM_CYCLES := "001";
+					RAM_CYCLES := "010";
 				else 
 					RAM_CYCLES := "100";
 				end if;
@@ -809,13 +816,18 @@ begin
 
 				if RAMST /= RAMST_IDLE and RAN = '1' then
 					if RAM_LAST_CYCLE = '1' then
-						if RAMST = RAMST_CACHE or RAMST = RAMST_LOAD or RAMST = RAMST_SAVE then
+						if RAMST = RAMST_LOAD or RAMST = RAMST_SAVE then
 							RAM_ACCESS_CNT <= RAM_CYCLES - 1;
 						else
 							RAM_ACCESS_CNT <= RAM_CYCLES;
 						end if;
+						if RAM_ACCESS_CNT = 1 then
+							RAM_LAG <= RAM_LAG - 1;
+						end if;
 					elsif RAM_ACCESS_CNT /= 0 then
 						RAM_ACCESS_CNT <= RAM_ACCESS_CNT - 1;
+					elsif RAM_LAG /= "111" then
+						RAM_LAG <= RAM_LAG + 1;
 					end if;
 				else
 					RAM_ACCESS_CNT <= RAM_CYCLES;

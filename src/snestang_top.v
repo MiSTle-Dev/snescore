@@ -611,7 +611,7 @@ main #(
 
     .TURBO(1'b0), .DSP_FREQ(1'b0),
 
-    .GSU_TURBO(1'b0), .GSU_FASTROM(1'b0), .SUFAMI_SWAP(1'b0), .CC_DIP(8'd0),
+    .GSU_TURBO(1'b0), .GSU_FASTROM(1'b1), .SUFAMI_SWAP(1'b0), .CC_DIP(8'd0),
 
     .MSU_TRACK_MOUNTING(1'b0), .MSU_TRACK_MISSING(1'b0), .MSU_AUDIO_STOP(1'b0),
     .MSU_AUDIO_SECTOR(22'd0), .MSU_AUDIO_LOOP_INDEX(32'd0),
@@ -665,13 +665,19 @@ reg         bsram_we;
 wire        bsram_done /* synthesis syn_keep=1 */;
 reg         bsram_gsu /* synthesis syn_keep=1 */;
 reg         bsram_done_r;
+reg         bsram_blocked;
+wire        bsram_busy;
 
 wire        bsram_rd = ~BSRAM_CE_N & ~BSRAM_RD_N;
 wire        bsram_wr = ~BSRAM_CE_N & ~BSRAM_WE_N;
 
+wire        bsram_write_request;
+wire        bsram_read_request;
+
 `ifdef BSRAM_BRAM
-wire bsram_write_request = 0;
-wire bsram_read_request  = 0;
+assign bsram_busy          = 0;
+assign bsram_write_request = 0;
+assign bsram_read_request  = 0;
 `elsif BSRAM_CACHE
 wire [19:0] bsram_sd_addr;
 wire [15:0] bsram_sd_din;
@@ -681,7 +687,6 @@ wire        bsram_sd_we;
 wire        bsram_sd_req;
 wire        bsram_sd_ack;
 wire        bsram_sd_done;
-wire        bsram_cache_busy;
 reg         bsram_uncached;
 
 reg         bsram_cache_clear;
@@ -696,11 +701,8 @@ bsram_cache bsram_cache_inst (
     .sd_addr(bsram_sd_addr), .sd_din(bsram_sd_din),
     .sd_ds(bsram_sd_ds), .sd_we(bsram_sd_we), .sd_req(bsram_sd_req),
     .sd_ack(bsram_sd_ack), .sd_done(bsram_sd_done), .sd_dout(bsram_sd_word),
-    .busy(bsram_cache_busy), .dbg_state()
+    .busy(bsram_busy), .dbg_state()
 );
-// Update the tracked address/write strobe only when the cache can accept a request.
-wire bsram_write_request = ((bsram_wr && (BSRAM_ADDR != bsram_addr_sd)) || (bsram_wr && ~bsram_wr_r)) && !bsram_cache_busy && snes_resetn;
-wire bsram_read_request  =  (bsram_rd && (BSRAM_ADDR != bsram_addr_sd || !bsram_word_valid)) && !bsram_cache_busy && snes_resetn;
 
 always @(posedge fclk) begin
     if (!fclk_resetn) begin
@@ -712,10 +714,14 @@ always @(posedge fclk) begin
         bsram_cache_clear <= !bsram_cache_snes_resetn_r[1] && bsram_cache_snes_resetn_r[2];
     end
 end
+
+assign bsram_write_request = ((bsram_wr && (BSRAM_ADDR != bsram_addr_sd)) || (bsram_wr && ~bsram_wr_r)) && snes_resetn;
+assign bsram_read_request  =  (bsram_rd && (BSRAM_ADDR != bsram_addr_sd || !bsram_word_valid)) && snes_resetn;
+
 `else
-// Update the tracked address/write strobe only when the cache can accept a request.
-wire bsram_write_request = ((bsram_wr && (BSRAM_ADDR != bsram_addr_sd)) || (bsram_wr && ~bsram_wr_r));
-wire bsram_read_request  =  (bsram_rd && (BSRAM_ADDR != bsram_addr_sd || !bsram_word_valid));
+assign bsram_busy          = 0;
+assign bsram_write_request = ((bsram_wr && (BSRAM_ADDR != bsram_addr_sd)) || (bsram_wr && ~bsram_wr_r)) && snes_resetn;
+assign bsram_read_request  =  (bsram_rd && (BSRAM_ADDR != bsram_addr_sd || !bsram_word_valid)) && snes_resetn;
 
 assign bsram_dout = BSRAM_ADDR[0] ? bsram_word[15:8] : bsram_word[7:0];
 `endif
@@ -741,7 +747,8 @@ assign ROM_DONE = (rom_done_r != rom_done);
 `ifdef BSRAM_BRAM
 assign BSRAM_DONE = 1'b1;
 `else
-assign BSRAM_DONE = (bsram_done_r != bsram_done);
+// Mask the previous completion through the edge that launches a blocked request.
+assign BSRAM_DONE = (bsram_done_r != bsram_done) && !bsram_blocked;
 `endif
 
 // Queue ROM/WRAM/ARAM when their own ACK matches req; BSRAM uses cache busy.
@@ -770,6 +777,7 @@ always @(posedge mclk) begin
 
         rom_done_r <= rom_done;
         bsram_done_r <= bsram_done;
+        bsram_blocked <= 0;
 
     end else begin
         if (!wram_wr) wram_wr_r <= 0;
@@ -821,15 +829,16 @@ always @(posedge mclk) begin
             end
         end
 
+        bsram_blocked <= bsram_busy && (bsram_read_request || bsram_write_request);
 `ifndef BSRAM_CACHE
         if (bsram_req == bsram_req_ack) begin
 `endif
-        if (bsram_read_request || bsram_write_request) begin
+        if ((bsram_read_request || bsram_write_request) && !bsram_busy) begin
+            bsram_done_r <= bsram_done;
             bsram_addr_sd <= BSRAM_ADDR;
             bsram_word_valid <= ~bsram_wr;
             bsram_wr_r <= bsram_wr;
             bsram_we <= bsram_wr;
-            bsram_done_r <= bsram_done;
 
             bsram_req <= ~bsram_req;
             bsram_din <= BSRAM_D;
