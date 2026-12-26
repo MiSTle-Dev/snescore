@@ -159,6 +159,7 @@ architecture rtl of GSU is
 	signal RPIX_DATA 			: std_logic_vector(7 downto 0);
 	signal PCF_RW 				: std_logic;
 	signal PCN 					: std_logic;
+	signal PC0_FLUSH 			: std_logic;
 	signal PC0_FULL 			: std_logic;
 	signal PC1_FULL 			: std_logic;
 	signal PC0_EMPTY 			: std_logic;
@@ -426,14 +427,16 @@ begin
 		((R14_CHANGE = '1' or MC.ROMWAIT = '1') and
 		 (ROMST = ROMST_LOAD or ROMST = ROMST_CACHE or
 		  (ROMST = ROMST_FETCH and ROM_LAST_CYCLE = '0') or RON = '0')) else '0';
-	RAM_NEED_WAIT <= '1' when (MC.RAMWAIT = '1' and (RAMST = RAMST_SAVE or RAMST = RAMST_PCF or RAN = '0')) or
-	                          (OP.OP = OP_STOP and (RAMST = RAMST_SAVE or RAMST = RAMST_PCF)) or 
-									  (OP.OP = OP_PLOT and (PC0_OFFS_HIT = '0' or PC0_FULL = '1') and (RAMST = RAMST_SAVE or RAMST = RAMST_PCF or RAN = '0')) or
-									  RAMST = RAMST_LOAD or 
-									  RAMST = RAMST_CACHE or 
-									  (RAMST = RAMST_FETCH and RAM_LAST_CYCLE = '0') or 
-									  RAMST = RAMST_RPIX else '0'; 
-	
+	RAM_NEED_WAIT <= '1' when
+		(MC.RAMWAIT = '1' and (RAMST = RAMST_SAVE or PC1_EMPTY = '0' or RAN = '0')) or
+		(OP.OP = OP_STOP and (RAMST = RAMST_SAVE or PC1_EMPTY = '0')) or
+		(PC0_FLUSH = '1' and PC1_EMPTY = '0') or
+		(OP.OP = OP_PLOT and (PC0_OFFS_HIT = '0' or PC0_FULL = '1') and
+		 (RAMST = RAMST_SAVE or RAN = '0')) or
+		RAMST = RAMST_LOAD or RAMST = RAMST_CACHE or
+		(RAMST = RAMST_FETCH and RAM_LAST_CYCLE = '0') or
+		RAMST = RAMST_RPIX else '0';
+
 	process(CLK, RST_N)
 	begin
 		if RST_N = '0' then
@@ -767,7 +770,7 @@ begin
 
 							if BPP_CNT = GetLastBPP(SCMR_MD) and PCF_RW = '1' then
 								PCF_RW <= '0';
-								if OP.OP = OP_RPIX then
+								if OP.OP = OP_RPIX and STATE = 1 then
 									RAMST <= RAMST_RPIX;
 								else
 									RAMST <= RAMST_IDLE;
@@ -804,13 +807,13 @@ begin
 							RAM_BYTES <= '0';
 							RAMST <= RAMST_SAVE;
 						end if;
+					elsif PC1_EMPTY = '0' then
+						PCF_RW <= PC1_FULL;
+						RAMST <= RAMST_PCF;
 					elsif IN_CACHE = '0' and CODE_IN_RAM = '1' and RAMST = RAMST_IDLE then
 						RAMST <= RAMST_FETCH;
 					elsif IN_CACHE = '1' and VAL_CACHE = '0' and CODE_IN_RAM = '1' and RAMST = RAMST_IDLE then
 						RAMST <= RAMST_CACHE;
-					elsif CPU_EN = '1' and OP.OP = OP_PLOT and (PC0_OFFS_HIT = '0' or PC0_FULL = '1') and PC0_EMPTY = '0' then
-						PCF_RW <= PC0_FULL;
-						RAMST <= RAMST_PCF;
 					elsif CPU_EN = '1' and OP.OP = OP_RPIX and STATE = 0 then
 						if PC0_EMPTY = '0' then
 							PCF_RW <= PC0_FULL;
@@ -1165,6 +1168,7 @@ begin
 	
 	PC0 <= 0 when PCN = '0' else 1;
 	PC1 <= 0 when PCN = '1' else 1;
+	PC0_FLUSH <= PC0_FULL or (not PC0_EMPTY and not PC0_OFFS_HIT);
 	PC0_FULL <= '1' when PIX_CACHE(0).VALID = x"FF" else '0';
 	PC1_FULL <= '1' when PIX_CACHE(1).VALID = x"FF" else '0';
 	PC0_EMPTY <= '1' when PIX_CACHE(0).VALID = x"00" else '0';
@@ -1210,6 +1214,15 @@ begin
 		elsif rising_edge(CLK) then
 			PCN <= '0';
 			if EN = '1' then
+				-- PC1 holds the pending or active flush until its last write.
+				if PC1_EMPTY = '1' and (PC0_FLUSH = '1' or
+				   (CPU_EN = '1' and OP.OP = OP_RPIX and STATE = 0)) then
+					PIX_CACHE(1) <= PIX_CACHE(0);
+					PIX_CACHE(0).OFFSET <= PC_Y & PC_X(7 downto 3);
+					PIX_CACHE(0).PLOTTED <= (others => '0');
+					PIX_CACHE(0).VALID <= (others => '0');
+				end if;
+
 				if CPU_EN = '1' then
 					if OP.OP = OP_CMODE then
 						POR_TRANS <= R(to_integer(SREG))(0);
@@ -1241,27 +1254,12 @@ begin
 						else
 							COL_DITH := COLR;
 						end if;
-						
-						if PC0_OFFS_HIT = '0' or PC0_FULL = '1' then
-							PIX_CACHE(1).DATA <= PIX_CACHE(0).DATA;
-							PIX_CACHE(1).OFFSET <= PIX_CACHE(0).OFFSET;
-							PIX_CACHE(1).PLOTTED <= PIX_CACHE(0).PLOTTED;
-							PIX_CACHE(1).VALID <= PIX_CACHE(0).VALID;
-							PIX_CACHE(0).PLOTTED <= (others => '0');
-							PIX_CACHE(0).VALID <= (others => '0');
-						end if;
 						PIX_CACHE(0).DATA(to_integer(not PC_X(2 downto 0))) <= COL_DITH;
 						PIX_CACHE(0).OFFSET <= PC_Y & PC_X(7 downto 3);
 						PIX_CACHE(0).PLOTTED(to_integer(not PC_X(2 downto 0))) <= PLOT_EXEC;
 						PIX_CACHE(0).VALID(to_integer(not PC_X(2 downto 0))) <= PLOT_EXEC;
 					elsif OP.OP = OP_RPIX and STATE = 0 then
 						RPIX_DATA <= (others => '0');
-						PIX_CACHE(1).DATA <= PIX_CACHE(0).DATA;
-						PIX_CACHE(1).OFFSET <= PIX_CACHE(0).OFFSET;
-						PIX_CACHE(1).PLOTTED <= PIX_CACHE(0).PLOTTED;
-						PIX_CACHE(1).VALID <= PIX_CACHE(0).VALID;
-						PIX_CACHE(0).PLOTTED <= (others => '0');
-						PIX_CACHE(0).VALID <= (others => '0');
 					end if;
 				end if;
 				
