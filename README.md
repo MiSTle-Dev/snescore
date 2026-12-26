@@ -12,7 +12,7 @@ or by pressing **Select + Start** on the first gamepad.
 
 The MiSTle GW5A-25K (`mistle_gw5a_25`) supports all DSP variants and the GSU (Super FX) chip. Its larger 25K FPGA provides the resources needed for GSU support, together with a two-way BSRAM cache. This allows games such as Super Mario World 2: Yoshi's Island and Star Fox to run.
 
-The Tang Nano 20k supports only DSP1 due to FPGA space constraints, covering most DSP-based games, including Super Mario Kart. It does not support GSU (Super FX) games.
+The MiSTle Tang Nano 20k (`mistle_nano20k`) includes the full DSP program ROM and packs the DSP data ROM to fit DSP1, DSP1B, DSP2, DSP3 and DSP4. It does not support GSU (Super FX) games.
 
 On MiSTle GW5A-25K, IcePi Zero and IcePi Zero XL, **Settings → GSU Turbo** changes Super FX speed while the game is running. It defaults to **Off**. Choose **Save settings** to keep the selection in `snes.ini`.
 

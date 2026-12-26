@@ -319,41 +319,28 @@ always @(posedge clk) begin
 	 end
       end // if (sd_done)
 
-      // wait for image to be mounted which means a cartridge
-      // is inserted
-      if(image_mounted) begin
-	 // check for a valid image length which is a multiple of
-	 // 128 and may have an addional 512 byte header
-	 // we can load images up to 4MB
+      // The Companion reports a zero-size eject before opening a file.
+      // Starting a read then can lose the rising edge of sd_rd that
+      // requests sector translation when the real image is mounted.
+      if(image_mounted && image_size != 0) begin
+	 if(image_size[9]) begin
+	    // some files have a 512 byte header of which the first
+	    // 64 bytes are of interest
+	    state <= 2'd1;
+	    rom_data_sectors <= image_size[23:9] - 15'd1;
+	    sd_sector <= 32'd0;
+	 end else begin
+	    // some don't have an extra header. Then the header data is
+	    // at byte offset $7fc0 or $ffc0 which is the last 64
+	    // bytes of sector 63 or 127
+	    state <= 2'd2;
+	    rom_data_sectors <= image_size[23:9];
+	    sd_sector <= 32'd127;
+	 end
 
-// TODO: save some LUTs by removing these tests
-//	 if((image_size & 24'hfe0000) &&
-//	    !(image_size & 24'h1fdff) &&
-//	    ((image_size & 24'hfe0000) <= 24'd4194304)) begin
-
-	    if(image_size[9]) begin
-	       // some files have a 512 byte header of which the first
-	       // 64 bytes are of interest
-	       state <= 2'd1;
-	       rom_data_sectors <= image_size[23:9] - 15'd1;
-	       sd_sector <= 32'd0;
-	    end else begin
-	       // some don't have an extra header. Then the header data is
-	       // at byte offset $7fc0 or $ffc0 which is the last 64
-	       // bytes of sector 63 or 127
-	       state <= 2'd2;
-	       rom_data_sectors <= image_size[23:9];
-	       sd_sector <= 32'd127;
-	    end
-
-	    // start download
-	    sd_rd <= 1'b1;
-	    loading <= 1'b1;
-
-//	 end else begin
-//	    $display("companion.v: Unsupported image size: %0d", image_size & 24'hfe0000 );
-//	    // TODO: show some visible sign of this failure ...
-//	 end // else: !if((image_size & 24'hfe0000) &&...
+	 // start download
+	 sd_rd <= 1'b1;
+	 loading <= 1'b1;
       end
    end // else: !if(!resetn)
 end // always @ (posedge clk)
